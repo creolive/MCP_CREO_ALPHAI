@@ -467,3 +467,11 @@
 - 在起始 XY 矩形沿正 Z 盲拉伸且第二草图位于其顶面时，验证原点是否严格在底面内且法向为负 Z。其余零锚点仍需明确验证。单向贯穿仅在已证实的棱柱端面或未指定方向时自动选边。
 - 小件的惯量分解按张量自身量级判断数值收敛。冻结验收容差不变。实机报告分列全样本、可编译子集和 SW 重新导出子集，复用输入不计为重新导出。
 - SW 联调要求空会话、新输出路径。只按完整路径关闭本次使用且没有待保存改动的文档。使用已配置可用模板的 SW 会话，不自动改写默认模板。
+
+### Exchange Profile 1.2.0 扩展（v0.122.0 交付）
+
+- **向后兼容策略**：新增 `crosscad-ir/1.2` schema 与 Profile `1.2.0`（共 **38** 个词表节点，C1 编译 **34/38**），`crosscad-ir/1.1` 继续接受显式 `profile_version="1.1.0"` 或默认 `"1.2.0"`，`crosscad-ir/1.0` 保持兼容（纯 MIT 净室实现，零 AGPL 依赖）。
+- **级联 `trim_surface`**：移除旧版 `BUG-115`“必须位于图末尾”限制，支持同图级联 `trim_surface → trim_surface → knit_surface → solidify/thicken`；编译器回溯前序裁剪边界校验新切面与保留点。
+- **节点 #37 `surface_cut`**：映射为原生 `solidify(mode="cut", reference={"kind": "quilt_feature", "label": surface}, side=...)`，支持可选 `side`（`positive`/`negative`/`flip`/`side1`/`side2`）或 `flip_side` 布尔值。
+- **节点 #38 `var_fillet`**：映射为原生 `round(variable_radii=..., references=..., transitions=..., propagate=...)`，支持 `control_points`/`radii`（每项正有限米制 `radius` + 二选一 `ratio ∈ [0,1]` 或 3D `point`）或 `start_radius` + `end_radius` 简写；边锚点继续执行 Fail-Closed 检查。
+- **`surface_extrude` 拔模**：支持可选 `draft_angle`（弧度，结合 `draft_outward` 转角度）直通原生 `extrude(mode="surface", draft_angle=...)`。

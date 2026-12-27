@@ -58,12 +58,12 @@ class SurfaceExchangeTests(unittest.TestCase):
     def test_matrix(self):
         matrix = load_mapping_matrix()
         self.assertEqual(matrix["matrix_version"], PROFILE_VERSION)
-        self.assertEqual(matrix["profile_version"], "1.1.0")
+        self.assertEqual(matrix["profile_version"], "1.2.0")
         self.assertEqual(
-            set(matrix["by_type"]) - NEW_SURFACES,
+            set(matrix["by_type"]) - NEW_SURFACES - {"surface_cut", "var_fillet"},
             {n["node_type"] for n in matrix["nodes"] if n["index"] <= 32},
         )
-        self.assertEqual([n["index"] for n in matrix["nodes"]], list(range(1, 37)))
+        self.assertEqual([n["index"] for n in matrix["nodes"]], list(range(1, 39)))
 
     def test_plans(self):
         for kind, op in [
@@ -77,7 +77,7 @@ class SurfaceExchangeTests(unittest.TestCase):
                 g = graph(kind, measure=True)
                 self.assertTrue(validate_profile(g).ok)
                 c = compile_sw_graph(g)
-                self.assertEqual(c.profile_version, "1.1.0")
+                self.assertEqual(c.profile_version, "1.2.0")
                 patch_op = next(o for o in c.operations if o.get("label") == "patch")
                 self.assertEqual(patch_op["op"], op)
                 if op in ("revolve", "sweep"):
@@ -122,9 +122,9 @@ class SurfaceExchangeTests(unittest.TestCase):
                     normalize_creo_ir_source(doc, schema_version="crosscad-ir/1.1").graph[
                         "profile_version"
                     ],
-                    "1.1.0",
+                    "1.2.0",
                 )
-        for v in ("1.0.0", "1.2.0", True, None):
+        for v in ("1.0.0", "1.3.0", True, None):
             g = graph("surface_revolve")
             g["profile_version"] = v
             self.reject(g, "CROSSCAD_PROFILE_INVALID")
@@ -202,7 +202,8 @@ class SurfaceExchangeTests(unittest.TestCase):
         self.reject(g)
         g = graph("trim_surface")
         g["nodes"].append(dict(id="wall", type="thicken", surface="patch", thickness=0.001))
-        self.reject(g)
+        compiled = compile_sw_graph(g)
+        self.assertEqual(compiled.operations[-1]["op"], "thicken")
         g = graph("surface_fill")
         g["nodes"].append(dict(type="combine", id="bad", main_body="patch", tool_bodies=["patch"]))
         with self.assertRaises(CrossCADCompilationError):

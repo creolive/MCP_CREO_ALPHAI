@@ -958,7 +958,17 @@ J extrude_or_revolve(const J &op, bool revolve) {
             if (op.contains(ek) && !op[ek].is_null())
                 extrude_spec[ek] = op[ek];
         }
-        remember(op, f, {{"extrude_spec", std::move(extrude_spec)}});
+        J extra = {{"extrude_spec", std::move(extrude_spec)}};
+        if (mode == "surface") {
+            J qids = J::array();
+            if (ProFeatureGeomitemVisit(&f, PRO_QUILT, collect_geom_ids, nullptr, &qids) ==
+                    PRO_TK_NO_ERROR &&
+                qids.size() == 1 && qids[0]["id"].is_number_integer()) {
+                extra["quilt_id"] = qids[0]["id"];
+                extra["result_quilt_id"] = qids[0]["id"];
+            }
+        }
+        remember(op, f, std::move(extra));
     } else {
         // FEAT-192: persist revolve recipe on the alias so a later mirror
         // operation can replay the reflected sketch + revolve across any datum plane.
@@ -971,6 +981,12 @@ J extrude_or_revolve(const J &op, bool revolve) {
         remember(op, f, {{"revolve_spec", std::move(revolve_spec)}});
     }
     J details = {{"feature_id", f.id}};
+    if (!revolve && mode == "surface") {
+        if (const J *entry = alias_entry(op.at("label").get<std::string>())) {
+            if (entry->is_object() && entry->contains("quilt_id"))
+                details["quilt_id"] = (*entry)["quilt_id"];
+        }
+    }
     J fext = feature_extent_mm_report(&f);
     if (!fext.is_null())
         details["feature_extent_mm"] = fext;

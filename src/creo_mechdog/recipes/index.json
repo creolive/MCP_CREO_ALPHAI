@@ -40,7 +40,7 @@
       "topic": "ir_and_semantic_refs",
       "file": "ir_and_semantic_refs.md",
       "title": "Batch Feature Graph IR & Semantic Geometry References",
-      "summary": "Unified Exchange Profile IR (crosscad-ir/1.1, crosscad-ir/1.0, 0.8.0-mechdog-draft, creo-analysis/1) on creo_execute_ir with C1 32/36 offline compilation, compact/summary error aggregation, skeleton-IR detection, and fail-closed GAP handling; creo-ir/1.0 was removed in 0.112.0 (IR_SCHEMA_VERSION_REMOVED); native plan semantic_ref mapping.",
+      "summary": "Unified Exchange Profile IR (crosscad-ir/1.2, crosscad-ir/1.1, crosscad-ir/1.0, 0.8.0-mechdog-draft, creo-analysis/1) on creo_execute_ir with C1 34/38 offline compilation (surface_cut, var_fillet, cascaded trim_surface), compact/summary error aggregation, skeleton-IR detection, and fail-closed GAP handling; creo-ir/1.0 was removed in 0.112.0 (IR_SCHEMA_VERSION_REMOVED); native plan semantic_ref mapping.",
       "applies_to_tools": ["creo_execute_ir", "creo_execute_plan", "creo_round", "creo_chamfer"]
     },
     {

@@ -167,24 +167,25 @@ class SurfaceTrimSchemaTests(unittest.TestCase):
                 ]
             )
 
-    def test_rejects_all_new_same_plan_fill_trim_thicken_chain(self):
-        # BUG-115 (live 2026-11-06, 3/3): when the trim's own target quilt is
-        # created in the same plan, thicken fails with
-        # ProFeatureGeomitemVisit(PRO_QUILT) -4 before the chain regenerates. The
-        # plan is refused before a job exists and names the executable split.
-        with self.assertRaisesRegex(ValueError, "BUG-115"):
-            validate_operations(
-                [
-                    {"op": "surface_fill", "label": "base_fill", "sketch": "sk"},
-                    trim_operation(target={"kind": "quilt_feature", "label": "base_fill"}),
-                    {
-                        "op": "thicken",
-                        "label": "wall",
-                        "reference": {"kind": "quilt_feature", "label": "trim_main"},
-                        "thickness": 2.0,
-                    },
-                ]
-            )
+    def test_allows_all_new_same_plan_fill_trim_thicken_chain(self):
+        # v0.122.0: same-plan fill -> trim -> thicken is now live-verified on
+        # Creo 10.0.0.0 (native resolve_quilt_reference resolves result_quilt_id
+        # via the in-job alias table; 40x30 -> 900 -> 600 mm2 -> 1200.0 mm3).
+        validated = validate_operations(
+            [
+                {"op": "surface_fill", "label": "base_fill", "sketch": "sk"},
+                trim_operation(target={"kind": "quilt_feature", "label": "base_fill"}),
+                {
+                    "op": "thicken",
+                    "label": "wall",
+                    "reference": {"kind": "quilt_feature", "label": "trim_main"},
+                    "thickness": 2.0,
+                },
+            ]
+        )
+        self.assertEqual(
+            [op["op"] for op in validated], ["surface_fill", "surface_trim", "thicken"]
+        )
 
     def test_allows_trim_of_an_older_quilt_then_thicken_in_one_plan(self):
         # The proven working projected_dependency route: the trim target already

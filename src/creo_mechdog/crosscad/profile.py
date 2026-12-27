@@ -27,10 +27,16 @@ from creo_mechdog.crosscad.units import (
 
 MATRIX_PATH = Path(__file__).resolve().parents[1] / "contracts" / "mapping_matrix.json"
 SURFACE_SCHEMA = "crosscad-ir/1.1"
-ALLOWED_SCHEMA_VERSIONS = frozenset({"0.8.0-mechdog-draft", "crosscad-ir/1.0", SURFACE_SCHEMA})
-PROFILE_VERSION = "1.1.0"
+PROFILE_120_SCHEMA = "crosscad-ir/1.2"
+ALLOWED_SCHEMA_VERSIONS = frozenset(
+    {"0.8.0-mechdog-draft", "crosscad-ir/1.0", SURFACE_SCHEMA, PROFILE_120_SCHEMA}
+)
+PROFILE_VERSION = "1.2.0"
+PROFILE_110 = "1.1.0"
 LEGACY_PROFILE = "1.0.0"
+ALLOWED_PROFILE_VERSIONS = frozenset({LEGACY_PROFILE, PROFILE_110, PROFILE_VERSION})
 NEW_SURFACES = frozenset({"surface_revolve", "surface_sweep", "surface_offset", "surface_fill"})
+NEW_PROFILE_120 = frozenset({"surface_cut", "var_fillet"})
 MAX_IR_FILE_BYTES = 16 * 1024 * 1024
 
 NODE_ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,27}$")
@@ -138,6 +144,8 @@ FEATURE_PRODUCERS = frozenset(
         "combine",
         "trim_surface",
         "move_copy_body",
+        "surface_cut",
+        "var_fillet",
     }
 )
 SOLID_OR_SURFACE_PRODUCERS = (
@@ -146,7 +154,9 @@ SOLID_OR_SURFACE_PRODUCERS = (
 
 
 def default_profile_version(schema_version: str | None) -> str:
-    return PROFILE_VERSION if schema_version == SURFACE_SCHEMA else LEGACY_PROFILE
+    if schema_version in (SURFACE_SCHEMA, PROFILE_120_SCHEMA):
+        return PROFILE_VERSION
+    return LEGACY_PROFILE
 
 
 @functools.lru_cache(maxsize=1)
@@ -1169,14 +1179,20 @@ def validate_profile(
         schema_version = sv
 
     pv = graph.get("profile_version", default_profile_version(schema_version))
-    if pv not in (LEGACY_PROFILE, PROFILE_VERSION) or (
-        schema_version == SURFACE_SCHEMA and pv != PROFILE_VERSION
-    ):
+    invalid_pv = (
+        pv not in ALLOWED_PROFILE_VERSIONS
+        or (schema_version == PROFILE_120_SCHEMA and pv != PROFILE_VERSION)
+        or (schema_version == SURFACE_SCHEMA and pv not in (PROFILE_110, PROFILE_VERSION))
+    )
+    if invalid_pv:
         _issue(
             errors,
             code="INVALID_PROFILE_VERSION",
             path="$.profile_version",
-            message="Use Profile 1.0.0 or 1.1.0. crosscad-ir/1.1 requires 1.1.0.",
+            message=(
+                "Use Profile 1.0.0, 1.1.0, or 1.2.0. crosscad-ir/1.1 requires 1.1.0/1.2.0; "
+                "crosscad-ir/1.2 requires 1.2.0."
+            ),
         )
     profile_version = pv if isinstance(pv, str) else default_profile_version(schema_version)
 
@@ -1342,14 +1358,24 @@ def validate_profile(
 
         meta = by_type[ntype]
 
-        if ntype in NEW_SURFACES and profile_version != PROFILE_VERSION:
+        if ntype in NEW_SURFACES and profile_version not in (PROFILE_110, PROFILE_VERSION):
             _issue(
                 gaps,
                 code="GAP_EXT_PRECONDITION_FAILED",
                 node_id=nid_key,
                 path=npath,
-                message=f"{ntype} requires Profile 1.1.0.",
-                hint="Opt into crosscad-ir/1.1 or declare profile_version=1.1.0.",
+                message=f"{ntype} requires Profile 1.1.0 or 1.2.0.",
+                hint="Opt into crosscad-ir/1.1 (or 1.2) or declare profile_version=1.1.0/1.2.0.",
+            )
+
+        if ntype in NEW_PROFILE_120 and profile_version == LEGACY_PROFILE:
+            _issue(
+                gaps,
+                code="GAP_EXT_PRECONDITION_FAILED",
+                node_id=nid_key,
+                path=npath,
+                message=f"{ntype} requires Profile 1.1.0 or 1.2.0.",
+                hint="Opt into crosscad-ir/1.1 or crosscad-ir/1.2 (profile_version=1.2.0).",
             )
 
         if ntype in ADJACENT_SKETCH_CONSUMERS:
@@ -2292,6 +2318,128 @@ def validate_profile(
                     node_id=nid_key,
                     errors=errors,
                 )
+
+        elif ntype == "surface_cut":
+            _check_ref(
+                node.get("surface"),
+                seen=seen,
+                all_positions=all_positions,
+                pos=pos,
+                allowed_types=SURFACE_PRODUCERS,
+                allow_external_refs=allow_external_refs,
+                path=f"{npath}.surface",
+                node_id=nid_key,
+                errors=errors,
+            )
+            if "flip_side" in node and not isinstance(node["flip_side"], bool):
+                _issue(
+                    errors,
+                    code="INVALID_FIELD_TYPE",
+                    node_id=nid_key,
+                    path=f"{npath}.flip_side",
+                    message="surface_cut.flip_side must be a boolean.",
+                )
+            side = node.get("side")
+            if side is not None and side not in ("positive", "negative", "flip", "side1", "side2"):
+                _issue(
+                    errors,
+                    code="INVALID_ENUM",
+                    node_id=nid_key,
+                    path=f"{npath}.side",
+                    message="surface_cut.side must be positive, negative, flip, side1, or side2.",
+                )
+
+        elif ntype == "var_fillet":
+            raw_pts = node.get("control_points") or node.get("radii")
+            if raw_pts is not None:
+                if not isinstance(raw_pts, list) or len(raw_pts) < 2:
+                    _issue(
+                        errors,
+                        code="INVALID_FIELD_VALUE",
+                        node_id=nid_key,
+                        path=f"{npath}.control_points",
+                        message="var_fillet control_points/radii must contain at least 2 entries.",
+                    )
+                else:
+                    for idx, pt in enumerate(raw_pts):
+                        if not isinstance(pt, dict) or not is_positive_number(pt.get("radius")):
+                            _issue(
+                                errors,
+                                code="INVALID_FIELD_VALUE",
+                                node_id=nid_key,
+                                path=f"{npath}.control_points[{idx}].radius",
+                                message="var_fillet control point radius must be finite and > 0 (meters).",
+                            )
+                            continue
+                        has_ratio = "ratio" in pt and pt["ratio"] is not None
+                        has_point = "point" in pt and pt["point"] is not None
+                        if has_ratio == has_point:
+                            _issue(
+                                errors,
+                                code="INVALID_FIELD_VALUE",
+                                node_id=nid_key,
+                                path=f"{npath}.control_points[{idx}]",
+                                message="var_fillet control point must specify exactly one of 'ratio' or 'point'.",
+                            )
+                        elif has_ratio and (
+                            not is_finite_number(pt["ratio"])
+                            or not (0.0 <= float(pt["ratio"]) <= 1.0)
+                        ):
+                            _issue(
+                                errors,
+                                code="INVALID_FIELD_VALUE",
+                                node_id=nid_key,
+                                path=f"{npath}.control_points[{idx}].ratio",
+                                message="var_fillet ratio must be finite and in [0.0, 1.0].",
+                            )
+                        elif has_point and not is_vec3(pt["point"]):
+                            _issue(
+                                errors,
+                                code="INVALID_FIELD_VALUE",
+                                node_id=nid_key,
+                                path=f"{npath}.control_points[{idx}].point",
+                                message="var_fillet point must be a finite 3D vector in meters.",
+                            )
+            elif not (
+                is_positive_number(node.get("start_radius"))
+                and is_positive_number(node.get("end_radius"))
+            ):
+                _issue(
+                    errors,
+                    code="MISSING_REQUIRED_FIELD",
+                    node_id=nid_key,
+                    path=npath,
+                    message=(
+                        "var_fillet requires control_points/radii (>=2 entries) or positive "
+                        "start_radius + end_radius (meters)."
+                    ),
+                )
+            if isinstance(node.get("edges"), list):
+                for ei, edge in enumerate(node["edges"]):
+                    _check_anchor(
+                        edge,
+                        path=f"{npath}.edges[{ei}]",
+                        node_id=nid_key,
+                        errors=errors,
+                        gaps=gaps,
+                    )
+            cond = node.get("edge_conditions")
+            if isinstance(cond, dict):
+                _check_anchor(
+                    cond,
+                    path=f"{npath}.edge_conditions",
+                    node_id=nid_key,
+                    errors=errors,
+                    gaps=gaps,
+                )
+                if isinstance(cond.get("face"), dict):
+                    _check_anchor(
+                        cond["face"],
+                        path=f"{npath}.edge_conditions.face",
+                        node_id=nid_key,
+                        errors=errors,
+                        gaps=gaps,
+                    )
 
         elif ntype == "surface_extrude":
             if not is_positive_number(node.get("depth")):
