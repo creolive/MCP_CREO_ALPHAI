@@ -532,7 +532,7 @@ class Profile110RemainingNodesAndReverseExportTests(unittest.TestCase):
                 },
             ],
         }
-        # FEAT-261 (0.125.0): constrained mirror_body on one canonical datum plane
+        # FEAT-261 (0.126.0): constrained mirror_body on one canonical datum plane
         # and an earlier solid feature now compiles offline to feature mirror.
         compiled_mb = compile_sw_graph(mb_graph)
         self.assertIn("mirror", [op["op"] for op in compiled_mb.operations])

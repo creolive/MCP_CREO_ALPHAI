@@ -1,39 +1,49 @@
 # 发布记录：MCP_CREO_MechDog 0.125.0
 
-- **版本**：`0.125.0`（MINOR）- 上一版本：`0.124.0`（Tag `v0.124.0`，Commit `10245994d180e81d353fbf68f26596af835e2b07`）
-- **发布日期**：2026-12-27
-- **GitHub Release**：https://github.com/wudahua/MCP_CREO_MechDog/releases/tag/v0.125.0
-- **远端核对状态**：发布后执行，当前未验证（发布后运行 `tools/check_release_assets.py --tag v0.125.0` 并回填 `docs/releases/0.125.0.json` 与 `docs/development/RELEASE-POSTCHECK-2026-11-07.md`）。
-- **原生构建**：含 C++ 改动（`native/surface_trim.cpp`、`native/mirror_draft_sweep.cpp`），**已重编 `creo_worker.exe`**（`worker_build_identity` 源码摘要匹配，实机验证通过）。
+- 上一版本：0.124.0（Tag `v0.124.0`，Commit `10245994d180e81d353fbf68f26596af835e2b07`）
+- 发布日期：2026-12-27
+- GitHub Release：https://github.com/wudahua/MCP_CREO_MechDog/releases/tag/v0.125.0
+- 远端核对状态：已验证（GitHub Release `499144191`，非草稿、非 Pre-release，创建于 `2026-12-27T03:42:21Z`，发布于 `2026-12-27T03:42:37Z`）。2026-12-27（北京时间）使用 `PYTHONUTF8=1` 运行 `tools/check_release_assets.py --tag v0.125.0`，退出码 0，输出 `v0.125.0: four assets downloaded and verified; both sidecars match; release body self-proof verified`。
+- 原生构建：零 C++ 改动，无需重编 `creo_worker.exe`。
 
 ## 四件发布附件
 
-- 源码归档：`MCP_CREO_MechDog-0.125.0-source.zip` 的 SHA256 摘要记在同名 sidecar 文件 `MCP_CREO_MechDog-0.125.0-source.zip.sha256` 中（远端四附件核对详情见 `docs/development/RELEASE-POSTCHECK-2026-11-07.md`）。
-- 种子库归档：`MCP_CREO_MechDog-0.125.0-seed-library.zip`（SHA256 `7c51a63d87fd6ec094acb42f2e4404e1b5f297cb66743155134f619d0f0c636d`）的 SHA256 摘要记在同名 sidecar 文件 `MCP_CREO_MechDog-0.125.0-seed-library.zip.sha256` 与 `docs/seed_package.json` 中。
+- 源码归档 `MCP_CREO_MechDog-0.125.0-source.zip` 的 SHA256 摘要记在同名 sidecar 文件 `MCP_CREO_MechDog-0.125.0-source.zip.sha256` 中。
+- 种子库归档 `MCP_CREO_MechDog-0.125.0-seed-library.zip`（两次构建 SHA256 `7c51a63d87fd6ec094acb42f2e4404e1b5f297cb66743155134f619d0f0c636d`）的摘要记在同名 sidecar 文件 `MCP_CREO_MechDog-0.125.0-seed-library.zip.sha256` 中。
+
+| 附件 | 字节数 | 远端 API SHA256 |
+| --- | ---: | --- |
+| `MCP_CREO_MechDog-0.125.0-seed-library.zip` | 672,554 | `7c51a63d87fd6ec094acb42f2e4404e1b5f297cb66743155134f619d0f0c636d` |
+| `MCP_CREO_MechDog-0.125.0-seed-library.zip.sha256` | 108 | `a04089ca2746c1bb5b431dbfbaea3c61f53c50a0ac6b2aa598cc01ad6b01d77c` |
+| `MCP_CREO_MechDog-0.125.0-source.zip` | 6,507,023 | `bce965a98df3b24c6035df20c2b5f910be7a2b4d0a3606e1992882153c14fc67` |
+| `MCP_CREO_MechDog-0.125.0-source.zip.sha256` | 102 | `4c331e8bcc446d375ba079a428d6a0f119b6464659ce5e7f1c6106382685299b` |
 
 ## 逐 ID 状态核对
 
 | ID | 类型 | 状态 | 交付版本 | 实际 Release | 交付摘要与核验 |
 | --- | --- | --- | --- | --- | --- |
-| FEAT-260 | FEAT | 已完成（0.125.0 交付） | 0.125.0 | v0.125.0 | `surface_sweep` C1 新增开放 `line`/`arc` 截面单链沿正交平面内开放路径单链扫掠；Creo 12.4 实机 `t1_surface_sweep`（`job_id=ba9026b1617946dcaf3c4faca68953bf`）面积 `5350.650692637033 mm²`、`trajectory_start_verified=true`、保存重载核验通过。 |
-| FEAT-261 | FEAT | 已完成（0.125.0 交付） | 0.125.0 | v0.125.0 | `mirror_body` 受限纳入 C1（C1 **35/38**）：回放特征镜像与唯一活动体整件合并镜像两类正路子集实机通过（体积 `12000.0` / `16000.0` / `2400.0 mm³`），超子集 Fail-Closed 附 `quilt` 镜像指引。 |
-| BUG-373 | BUG | 已完成（0.125.0 交付） | 0.125.0 | v0.125.0 | `trim_surface` 离线 GAP 精确区分前序候选不唯一与目标类型超 C1 平面子集，附原生 `surface_trim` 草图刀与 `kept_quilt_id` 镜像 hint；眼镜全 IR GAP 收敛至真实 4 项。 |
-| BUG-374 | BUG | 已完成（0.125.0 交付） | 0.125.0 | v0.125.0 | 同计划以 `quilt_feature`/`feature` 标签镜像 `surface_trim` 结果在预检拒绝（原生报错同步指引），推荐两步 `kind='quilt'` + `kept_quilt_id` 镜像（实机加厚体积 `3460.660193 mm³` 对源侧 `3460.66034 mm³`）。 |
-| BUG-375 | BUG | 已完成（0.125.0 交付） | 0.125.0 | v0.125.0 | `OperationValidationError` 区分嵌套实体缺 `'type'`（识别误传 IR `kind` 并给原生语法换算示例）与顶层缺 `'op'`，单测覆盖四类输入。 |
-| BUG-376 | BUG | 已完成（0.125.0 交付） | 0.125.0 | v0.125.0 | `surface_trim` 回执新增 `kept_quilt_visit_code_name` 与 `kept_quilt_source_note` 并同步字段分级；实机 `job_id=e76c1fe986394977bd7575b72574b25e` 验证 `PRO_TK_E_NOT_FOUND` 正常回退说明与 `kept_quilt_id=67`。 |
-| BUG-377 | BUG | 已完成（0.125.0 交付） | 0.125.0 | v0.125.0 | `creo_server_info.skill_sync` 源码版本不一致时输出 `startup_stale=true` 与重连/`creo_get_recipe` 提示；`check_doc_drift.py` 新增 Skill 基线版本检查并通过。 |
-| BUG-378 | BUG | 已完成（0.125.0 交付） | 0.125.0 | v0.125.0 | `loft_append` 的 `append_loft_callback_free` 在能力地图与参考文档明确标注为内部 Python 辅助函数而非公开 op。 |
+| FEAT-257 | FEAT | 部分交付（保持开放，待独立机器 B / SW 消费端跨端复核） | 0.125.0 | v0.125.0 | CrossCAD-IR M3（`CR-09`、`CR-08`）支持 CATIA 来源方向解析和点轴通孔，新增 L3 证据生成器。Creo 10 实机 7 个夹具均通过保存重载和六项几何比较。服务声明保持 L2。 |
 
-## 实机与 CrossCAD-IR 一致性证据
+## Creo 10.0.0.0 实机验证
 
-| 门禁 / 场景 | 实测结果 | 结论 |
-| --- | --- | --- |
-| `tools/live_tests/test_v0122_feedback_quickwins_live.py`（Creo 12.4.0.0，合并 `0.124.0` 后复跑 `stamp=98343590`） | 5 组实机场景全部通过（含眼镜全图剩余 4 GAP 精确断言、T1 扫掠面积、T2 三种镜像体积、T4 预检拦截、草图刀自由曲面裁剪与 T6 新回执字段），全部 `saved_file_reloaded_and_verified=true`；另探针验证 `kind='quilt'` 镜像加厚体积 `3460.660193 mm³` 对源侧 `3460.66034 mm³` | 通过 |
-| `tools/crosscad_parity_check.py --conformance-dir <CrossCAD-IR v1.1.2>` | `builtin=9`, `conformance=27`, `total=36`, `discrepancy_count=0` | 通过 |
-| `crosscad-ir` conformance `run_conformance(level='L1'/'L2', cad='creo')` | L1：`total=27, passed=9, failed=0, skipped=18`；L2：`total=27, passed=7, failed=0, skipped=20` | 通过 |
-| `tests/unit/test_release_integrity.py` 等 106 项定向合并回归 | 106 项全部通过（含 55 项发布完整性/打包门禁测试） | 通过 |
+逐件 `creo_execute_ir` 建模，全部 `verify_mode="final_reload"` 且 `saved_file_reloaded_and_verified=true`。重载后按统一密度 1 g/cm³ 读取质量属性，用解析几何独立计算六项指标。`crosscad-ir` 1.1.2 校验本地 `evidence/creo`（含旧证据两份），`files=9 errors=0`。
 
-## 门禁绑定与未测范围
+| 夹具 | 作业 ID | 体积 mm³ | 质心 Z mm | L3 | 警告 |
+| --- | --- | ---: | ---: | --- | --- |
+| `dual_verified_plate` | `9891d36246f14ca6b17ff652255945c5` | 94390.575049 | 10.000000 | PASS_CORE_STRICT | 无 |
+| `F1_creo_sketchframe_flipped_revFalse.ir` | `1f0d7a525b0a421d876506a7038862dc` | 48000.000000 | -10.000000 | PASS_CORE_STRICT | 无 |
+| `F2_creo_sketchframe_flipped_revTrue.ir` | `7c662b5d65974d6cb5a51c096fdcdec5` | 48000.000000 | 10.000000 | PASS_CORE_STRICT | 无 |
+| `F3_sw_canonical_flipped_revFalse.ir` | `e6d138fd9d394e5c9a285a1d6f3869bd` | 48000.000000 | 10.000000 | PASS_CORE_STRICT | CROSSCAD_FLIPPED_FRAME_REVERSED_ALIGNED |
+| `F4_control_normal_revFalse.ir` | `544dfe3dec8341b5a593658373fcc52a` | 48000.000000 | 10.000000 | PASS_CORE_STRICT | 无 |
+| `F5_backface_creo_sketchframe_revFalse.ir` | `60215d8098294dc89958b0d0e18b0756` | 102000.000000 | -1.029412 | PASS_CORE_STRICT | 无 |
+| `F6_backface_sw_canonical_revTrue.ir` | `6a7fb350976f4a33966616b96ebac0ec` | 96000.000000 | 0.000000 | PASS_CORE_STRICT | CROSSCAD_OFFSET_FACE_FLIPPED_FRAME_KEPT, zero_material_delta |
 
-- 全量单元测试报告（`build/unit_test_report.json`）、`tools/dev_check.py`、`tools/check_release_records.py --version 0.125.0` 与 `tools/package.py` 解压冒烟在 `main` 发布合并提交（`dirty=false`）的干净隔离工作区执行绑定，发布后回填至 `docs/development/RELEASE-POSTCHECK-2026-11-07.md` 与本文发布后核对段。
-- 未测范围：未重跑全量 56 场景公开 MCP 黑盒、Creo 10 / Creo 9 跨版本实机对照与 SW 2026 跨端实机腿；`hem` 与超子集 `trim_surface`/`mirror_body` 保持 Fail-Closed（走文档原生绕行路线）；`FEAT-257` 仍待独立机器 B / SW 消费端跨端实机复核。
+F6 按 ADR-003 的兼容语义，凸台在基体内，体积不增加。圆角板初次向板外切孔失败，修正 CATIA 点轴通孔方向后重新建模通过。README 另两件示例 `turned_part` 和 `bracket` 也完成保存重载。
+
+## 离线证据与未测范围
+
+对拍 36 项零差异。L1 通过 9、跳过 18，L2 通过 7、跳过 20，均零失败。CrossCAD 专项 251 项通过。
+
+干净 LF 隔离工作树 `a1bc4d4c8d5e85e516eaccd39165b5c9c95ed7a9`（`dirty=false`），源码指纹 `1d60f1f2e52d701a7437f9f4acb3231336f97a404f1b3b27e86b0d078942fc7c`。独立虚拟环境 `dev_check.py` 通过，3 项离线验收通过。全量单元测试通过（`run_id=2c86be24eef5422f87687e4b89422ec4`，`tests_run=6285`，`failures=0`，`errors=0`，`skipped=23`）。源码 ZIP 解压后 5 套冒烟测试通过。
+
+未运行 Creo 9 / 12.4、CATIA 或 SW 实机、可选扫掠及全部黑盒场景。本次未向规范仓推送证据。

@@ -33,7 +33,11 @@
 
 ## 版本约定
 
-当前版本为 0.125.0（2026-12-27 MINOR，公开工具 130 / 默认 compact 20，内置种子 12 枚，内置配方 15 篇，重编 `creo_worker.exe`）。交付 `FEAT-260`、`FEAT-261` 与 `BUG-373`–`BUG-378` 运动眼镜 CrossCAD IR 反馈快赢包：C1 新增开放 `line`/`arc` 截面 `surface_sweep` 与受限 `mirror_body`（C1 **35/38**），并完善裁剪目标诊断、`surface_trim` 面组 `kind='quilt'` 镜像预检指引、`sweep.profile` 报错提示、裁剪回执加性字段与 Skill 基线版本门禁。版本说明与证据见[版本说明](../release-notes/RELEASE_NOTES_0.125.0.md)与[发布记录](../validation/RELEASE-0.125.0.md)。
+当前版本为 0.126.0（2026-12-27 MINOR，公开工具 130 / 默认 compact 20，内置种子 12 枚，内置工程配方 15 篇，重编 `creo_worker.exe`）。交付 `FEAT-260`、`FEAT-261` 与 `BUG-373`–`BUG-378` 运动眼镜 CrossCAD IR 反馈快赢包：C1 新增开放 `line`/`arc` 截面 `surface_sweep` 与受限 `mirror_body`（C1 **35/38**），并完善裁剪目标诊断、`surface_trim` 面组 `kind='quilt'` 镜像预检指引、`sweep.profile` 报错提示、裁剪回执加性字段与 Skill 基线版本门禁；同时合并已发布的 `0.125.1`（`DEV-143`）与 `0.125.0`（CrossCAD-IR M3）。见[版本说明](../release-notes/RELEASE_NOTES_0.126.0.md)与[发布记录](../validation/RELEASE-0.126.0.md)。
+
+当前版本为 0.125.1（2026-12-27 PATCH，公开工具 130 / 默认 compact 20，内置种子 12 枚，内置工程配方 15 篇，无需重编 `creo_worker.exe`）。`DEV-143` 将 README 的三件单零件示例换成按零件分色的 Creo 实机装配图，源码包同步收录三张原图。见[版本说明](../release-notes/RELEASE_NOTES_0.125.1.md)与[发布记录](../validation/RELEASE-0.125.1.md)。
+
+此前的 0.125.0（2026-12-27 MINOR，公开工具 130 / 默认 compact 20，内置种子 12 枚，内置工程配方 15 篇，无需重编 `creo_worker.exe`）。CrossCAD-IR M3（`CR-09`、`CR-08`）支持 CATIA 来源方向解析和点轴通孔，新增 L3 证据生成器。Creo 10 实机 7 个夹具均通过保存重载和六项几何比较。服务声明保持 L2。见[版本说明](../release-notes/RELEASE_NOTES_0.125.0.md)与[发布记录](../validation/RELEASE-0.125.0.md)。
 
 此前的 0.124.0（2026-12-27 MINOR，公开工具 130 / 默认 compact 20，内置种子 12 枚，内置配方 15 篇，纯 Python / 文档 / 测试变更，无需重编 `creo_worker.exe`）。完成 CrossCAD-IR 阶段二（M2 Profile `1.2` 批：`CR-05` 全面拉齐 `crosscad-ir/1.2` `MISSING_EXTRUDE_DIRECTION_BASIS` 与 `TOPOLOGY_INDEX_IN_EXCHANGE` 规则并对拍 36/36 零偏差、`CR-03` 落地 `extensions_used`/`extensions_required` 完整离线处理与告警、`CR-04` 实现导出器按需扩展声明与写盘前 `crosscad_ir.validate()` 强制自检及默认 `1.0` 闸门、`CR-07` 在 `creo_server_info` 新增 `crosscad` L2 能力声明）。版本说明与证据见[版本说明](../release-notes/RELEASE_NOTES_0.124.0.md)与[发布记录](../validation/RELEASE-0.124.0.md)。
 
