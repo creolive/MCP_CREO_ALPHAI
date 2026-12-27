@@ -23,10 +23,10 @@
 
 ## 门禁与实机证据摘要
 
-- 实机验收（Creo 12.4.0.0）：`tools/live_tests/test_v0122_feedback_quickwins_live.py` 全场景通过（合并最新 `main`（含 `0.125.1`）后实机回归同样全通过，`stamp=98343590`），所有写入均 `saved_file_reloaded_and_verified=True`：
-  - `t1_surface_sweep`：`job_id=ba9026b1617946dcaf3c4faca68953bf`，面积 `5350.650692637033 mm²`，`trajectory_start_verified=True`。
-  - `mirror_body` 三子集：`job_id=29adbdb9ba524908b8bae1c8ec80bf19`（体积 `12000.0 mm³`）、`15a166de42084add8f35d996edb2049a`（`16000.0 mm³`、2 独立体）、`3fd16f77d96a442b9ce55ed22c503856`（`2400.0 mm³`、表面积 `1600.0 mm²`）。
-  - 自由曲面草图刀裁剪与 T6 回执：`job_id=e76c1fe986394977bd7575b72574b25e`（`kept_quilt_id=67`、`kept_quilt_visit_code_name="PRO_TK_E_NOT_FOUND"`、保留面积 `4188.458340606405 mm²`）。
+- 实机验收（Creo 12.4.0.0）：`tools/live_tests/test_v0122_feedback_quickwins_live.py` 全场景通过（合并最新 `main`（含 `0.125.1`）后实机回归同样全通过，`stamp=98346858`），所有写入均 `saved_file_reloaded_and_verified=True`：
+  - `t1_surface_sweep`：`job_id=098e5cf07dab4de4b89476a212073d4f`，面积 `5350.650692637033 mm²`，`trajectory_start_verified=True`。
+  - `mirror_body` 三子集：`job_id=781fe2eb419445a8a870e70920c208a7`（体积 `12000.0 mm³`）、`3434fa88745c4c5a9180e8232d6c720a`（`16000.0 mm³`、2 独立体）、`f5668d3156c24288880bd447ee7b0dd4`（`2400.0 mm³`、表面积 `1600.0 mm²`）。
+  - 自由曲面草图刀裁剪与 T6 回执：`job_id=e0f362d0e30b47569ed45385b147acbb`（`kept_quilt_id=67`、`kept_quilt_visit_code_name="PRO_TK_E_NOT_FOUND"`、保留面积 `4188.458340606405 mm²`）。
 - 离线门禁：`crosscad_parity_check.py` 对拍 **36/36 零偏差**，`crosscad-ir conformance run` L1（9/9）与 L2（7/7）全通过；打包门禁在 `main` 发布合并提交上绑定执行。
 - 全量单元测试通过（以本版绑定的 `tools/test_unit.py` 报告与发布后回填为准），完整绑定信息与发布证据见 [RELEASE-0.126.0.md](../validation/RELEASE-0.126.0.md) 与 [RELEASE-POSTCHECK-2026-11-07.md](../development/RELEASE-POSTCHECK-2026-11-07.md)。
 
