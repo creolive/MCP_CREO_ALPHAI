@@ -236,6 +236,7 @@ def main() -> None:
             gd,
             schema_version="crosscad-ir/1.2",
             profile_version="1.2.0",
+            extrude_direction_basis="sketch_frame",
             nodes=[n for n in gd["nodes"] if n["id"] in keep],
         )
     st, nr, insp = run_ir(f"t1_sw_{stamp}", g_t1)
