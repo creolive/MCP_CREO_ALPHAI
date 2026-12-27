@@ -2,6 +2,21 @@
 
 本文件补记 DEV-075 指出的缺口：`RELEASING.md` 第 7 步要求「发布后用 `gh release view` 或 `tools/check_release_assets.py --tag <tag>` 核对远端恰有四个附件、两个 sidecar 与对应远端 ZIP 摘要一致」。本文件仅保留当前版本及上一版本的发布后核对段落，`v0.95.0` 及更早历史核对记录永久归档在 Git 标签 `archive/pre-docs-cleanup-v0.96.1`。
 
+## v0.128.0
+
+### v0.128.0 发布后核对
+
+发布后执行，当前未验证（候选元数据预填：待合入主干提交完成绑定全量单测、打包并上传四附件后，追加 Release ID、时间与远端 API 校验结果到本段）。
+
+- Release URL：https://github.com/wudahua/MCP_CREO_MechDog/releases/tag/v0.128.0
+- 计划附件（四件，逐个上传，不用通配）：
+  - `MCP_CREO_MechDog-0.128.0-source.zip`（SHA256 记在同名 sidecar `MCP_CREO_MechDog-0.128.0-source.zip.sha256` 中，包内不记录自身摘要）
+  - `MCP_CREO_MechDog-0.128.0-source.zip.sha256`
+  - `MCP_CREO_MechDog-0.128.0-seed-library.zip`（确定性 SHA256 `66ab54c3f70a080202eb0efc3ea690cafa10063a7526d844d09d0be321a369e5`，两次构建摘要一致）
+  - `MCP_CREO_MechDog-0.128.0-seed-library.zip.sha256`
+- 前版基线：上一版本 `0.127.0`（`v0.127.0`，提交 `5e16f90f2e09f00e15b135049d70932dd21abc3a`）。
+- 验收摘要：本机 Windows x64 / Creo 10.0.0.0，原生 `preview.h`/`generic_dispatch.cpp` 改动已重编 `creo_worker.exe`；Creo 10 实机 5/5 场景全部 `saved_file_reloaded_and_verified=true`（裁剪帘面面积 1569.970 mm²、combine 整件镜像体积 3900→7800 mm³、`thicken` 重放左右镜片 3139.932 mm³ 对称、JPEG `fit_scope='solids'` 包络与隐藏恢复、compact 4 GAP 完整 `message`）。服务声明保持 `"L2"`。未在本机 Creo 12.4 / Creo 9 实机复测。
+
 ## v0.127.0
 
 ### v0.127.0 发布后核对
