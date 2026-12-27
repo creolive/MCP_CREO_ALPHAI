@@ -36,6 +36,80 @@ _STALE_RECIPE_SUMMARY_PHRASES = (
     "legacy creo-ir/1.0 (deprecated",
     "deprecation warning retained per D19",
 )
+#: Canonical CrossCAD-IR repository URL expected in local interop redirect banners (CR-01).
+_CROSSCAD_IR_CANONICAL_URL = "https://github.com/wudahua/CrossCAD-IR"
+_CROSSCAD_IR_REDIRECT_DOCS = (
+    "docs/interop/MECHDOG_EXCHANGE_PROFILE.md",
+    "docs/interop/MATE_ALIGNMENT_CALIBRATION.md",
+)
+_CROSSCAD_IR_PIN_RE = re.compile(
+    r"^\s*crosscad-ir\s*@\s*git\+https://github\.com/wudahua/CrossCAD-IR@v(\d+\.\d+\.\d+)\s*$",
+    re.MULTILINE,
+)
+
+
+def _check_crosscad_ir_doc_alignment(root: Path) -> list[dict]:
+    """CR-01: verify local interop docs point to CrossCAD-IR and version pins agree."""
+    findings: list[dict] = []
+    for rel in _CROSSCAD_IR_REDIRECT_DOCS:
+        doc_path = root / rel
+        if not doc_path.is_file():
+            continue
+        text = doc_path.read_text(encoding="utf-8", errors="replace")
+        if _CROSSCAD_IR_CANONICAL_URL not in text:
+            findings.append(
+                {
+                    "file": rel,
+                    "issue": "missing_crosscad_ir_redirect",
+                    "expected": _CROSSCAD_IR_CANONICAL_URL,
+                }
+            )
+
+    req_pins: dict[str, str | None] = {}
+    for req_rel in ("requirements.txt", "requirements.lock.txt"):
+        req_path = root / req_rel
+        if not req_path.is_file():
+            continue
+        req_text = req_path.read_text(encoding="utf-8", errors="replace")
+        match = _CROSSCAD_IR_PIN_RE.search(req_text)
+        req_pins[req_rel] = match.group(1) if match else None
+        if match is None:
+            findings.append(
+                {
+                    "file": req_rel,
+                    "issue": "missing_or_unpinned_crosscad_ir_tag",
+                    "expected": "crosscad-ir @ git+https://github.com/wudahua/CrossCAD-IR@vX.Y.Z",
+                }
+            )
+
+    pinned_versions = {v for v in req_pins.values() if v is not None}
+    if len(pinned_versions) > 1:
+        findings.append(
+            {
+                "file": "requirements.txt",
+                "issue": "crosscad_ir_pin_mismatch",
+                "pins": req_pins,
+            }
+        )
+    elif len(pinned_versions) == 1:
+        expected_ver = next(iter(pinned_versions))
+        try:
+            import crosscad_ir  # type: ignore[import-not-found]
+
+            installed_ver = getattr(crosscad_ir, "__version__", None)
+            if installed_ver and installed_ver != expected_ver:
+                findings.append(
+                    {
+                        "file": "requirements.lock.txt",
+                        "issue": "crosscad_ir_installed_version_mismatch",
+                        "pinned": expected_ver,
+                        "installed": installed_ver,
+                    }
+                )
+        except ImportError:
+            pass
+
+    return findings
 
 
 def _check_recipe_index_stale_summaries(root: Path) -> list[dict]:
@@ -99,6 +173,7 @@ def check_doc_drift(root: Path) -> dict:
 
     undocumented = sorted(registered - mentioned_ops)
     stale_recipe_summaries = _check_recipe_index_stale_summaries(root)
+    crosscad_ir_doc_alignment = _check_crosscad_ir_doc_alignment(root)
     return {
         "root": str(root),
         "files_scanned": len(files),
@@ -106,8 +181,11 @@ def check_doc_drift(root: Path) -> dict:
         "documented_op_count": len(mentioned_ops),
         "unknown_ops_in_docs": unknown_ops,
         "stale_recipe_summaries": stale_recipe_summaries,
+        "crosscad_ir_doc_alignment": crosscad_ir_doc_alignment,
         "undocumented_ops": undocumented,
-        "consistent": (not unknown_ops) and (not stale_recipe_summaries),
+        "consistent": (
+            (not unknown_ops) and (not stale_recipe_summaries) and (not crosscad_ir_doc_alignment)
+        ),
     }
 
 

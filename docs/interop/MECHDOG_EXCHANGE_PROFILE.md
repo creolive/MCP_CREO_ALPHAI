@@ -1,5 +1,8 @@
 ﻿# MechDog 交换 Profile 规范（MECHDOG_EXCHANGE_PROFILE）
 
+> [!NOTE]
+> **规范唯一事实源已迁移（CR-01）**：本规范的唯一权威版本已迁至独立 MIT 契约仓 **[wudahua/CrossCAD-IR](https://github.com/wudahua/CrossCAD-IR)**（[`spec/EXCHANGE_PROFILE.md`](https://github.com/wudahua/CrossCAD-IR/blob/main/spec/EXCHANGE_PROFILE.md)），当前 Creo 仓锁定依赖 `crosscad-ir @ git+https://github.com/wudahua/CrossCAD-IR@v1.1.2`。本文件仅作为兼容副本保留至 Creo `0.13x`，跨端 Profile 语义变更请先在 `CrossCAD-IR` 提 PR，禁止仅在本仓单边修改。
+
 > **Copyright (c) 2026 MechDog Project Contributors**  
 > **License**: MIT  
 > **Profile Version**: `1.1.0`（FEAT-233 草案）

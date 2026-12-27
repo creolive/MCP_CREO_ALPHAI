@@ -16,6 +16,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import crosscad_ir
+
 from creo_mechdog.crosscad.units import (
     det3,
     is_finite_number,
@@ -151,6 +153,193 @@ FEATURE_PRODUCERS = frozenset(
 SOLID_OR_SURFACE_PRODUCERS = (
     BODY_PRODUCERS | SURFACE_PRODUCERS | frozenset({"loft", "thicken", "combine"})
 )
+
+
+def crosscad_ir_contract_version() -> str:
+    """Return the pinned MIT ``crosscad-ir`` canonical contract package version."""
+    return str(crosscad_ir.__version__)
+
+
+def _select_crosscad_ir_profile(schema_version: str | None, profile_version: str) -> str:
+    if schema_version == PROFILE_120_SCHEMA:
+        return "1.2"
+    if schema_version == SURFACE_SCHEMA or profile_version in (PROFILE_110, PROFILE_VERSION):
+        return "1.1"
+    return "1.0"
+
+
+_PATH_TOKEN_RE = re.compile(r"\.([A-Za-z_][A-Za-z0-9_]*)|\[(\d+)\]")
+
+
+def _resolve_json_path(root: Any, path: str) -> Any:
+    if not path.startswith("$"):
+        return None
+    cur: Any = root
+    for m in _PATH_TOKEN_RE.finditer(path[1:]):
+        key, idx_s = m.groups()
+        if key is not None:
+            if not isinstance(cur, dict) or key not in cur:
+                return None
+            cur = cur[key]
+        else:
+            idx = int(idx_s)
+            if not isinstance(cur, list) or not (0 <= idx < len(cur)):
+                return None
+            cur = cur[idx]
+    return cur
+
+
+def _is_creo_circle_anchor(obj: Any) -> bool:
+    return isinstance(obj, dict) and (
+        obj.get("kind") == "circle" or "center" in obj or "center_mm" in obj
+    )
+
+
+def _node_path_prefix(path: str) -> str | None:
+    m = re.match(r"^(\$\.nodes\[\d+\])", path)
+    return m.group(1) if m else None
+
+
+def _merge_crosscad_ir_contract_checks(
+    graph: dict[str, Any],
+    *,
+    schema_version: str | None,
+    profile_version: str,
+    allow_external_refs: bool,
+    infer_missing_datum_frames: bool,
+    errors: list[dict[str, Any]],
+    gaps: list[dict[str, Any]],
+    compatibility: list[dict[str, Any]],
+) -> None:
+    """Layer 1 contract check delegated to MIT ``crosscad_ir.validate()`` (CR-02)."""
+    nodes = graph.get("nodes")
+    if isinstance(nodes, list) and any(
+        isinstance(n, dict) and not isinstance(n.get("type"), str) for n in nodes
+    ):
+        # Creo already emitted UNKNOWN_NODE_TYPE for non-string node.type;
+        # guard against crosscad_ir@1.1.2 hashing non-string node.type.
+        return
+
+    cx_profile = _select_crosscad_ir_profile(schema_version, profile_version)
+    cx_report = crosscad_ir.validate(
+        graph,
+        profile=cx_profile,
+        allow_external_refs=allow_external_refs,
+    )
+    covered_paths: set[str] = {
+        str(item["path"]) for item in (*errors, *gaps) if isinstance(item.get("path"), str)
+    }
+    covered_nodes: set[str] = {
+        p for item in (*errors, *gaps) if (p := _node_path_prefix(str(item.get("path") or "")))
+    }
+    has_creo_120_preview = isinstance(nodes, list) and any(
+        isinstance(n, dict) and n.get("type") in NEW_PROFILE_120 for n in nodes
+    )
+    has_extrude_node = isinstance(nodes, list) and any(
+        isinstance(n, dict) and n.get("type") == "extrude" for n in nodes
+    )
+    compat_by_id = {
+        item.get("node_id"): item for item in compatibility if isinstance(item.get("node_id"), str)
+    }
+
+    for err in cx_report.errors:
+        code = str(err.get("code") or "")
+        path = str(err.get("path") or "$")
+        msg = str(err.get("message") or "")
+        node_id = err.get("node_id") if isinstance(err.get("node_id"), str) else None
+        node_prefix = _node_path_prefix(path)
+
+        if path in covered_paths:
+            continue
+
+        # Preserve Creo's specific per-node error or GAP (e.g. CROSSCAD_GAP_REJECTED)
+        # while still enforcing hard Layer 1 bans such as TOPOLOGY_INDEX_IN_EXCHANGE.
+        if (
+            node_prefix is not None
+            and node_prefix in covered_nodes
+            and code != "TOPOLOGY_INDEX_IN_EXCHANGE"
+        ):
+            continue
+
+        if code == "FORWARD_OR_UNKNOWN_REF":
+            if allow_external_refs:
+                continue
+            target_node = _resolve_json_path(graph, node_prefix) if node_prefix else None
+            if isinstance(target_node, dict) and target_node.get("type") in ("loft", "sweep"):
+                # Ext-tier loft/sweep ref preconditions are reported as GAP_EXT_PRECONDITION_FAILED
+                # so callers receive CROSSCAD_GAP_REJECTED and never false-accept forward refs.
+                _issue(
+                    gaps,
+                    code="GAP_EXT_PRECONDITION_FAILED",
+                    path=path,
+                    node_id=node_id,
+                    message=msg,
+                    hint="Reference only earlier sketch/path nodes in loft/sweep.",
+                )
+                covered_paths.add(path)
+                if (
+                    node_id
+                    and node_id in compat_by_id
+                    and compat_by_id[node_id].get("status") == "validated"
+                ):
+                    compat_by_id[node_id]["status"] = "gap"
+                    compat_by_id[node_id]["reason_code"] = "GAP_EXT_PRECONDITION_FAILED"
+                    compat_by_id[node_id]["hint"] = msg
+                continue
+
+        if code == "MISSING_SKETCH_FRAME":
+            target_node = _resolve_json_path(graph, node_prefix) if node_prefix else None
+            if isinstance(target_node, dict):
+                ref_obj = target_node.get("ref")
+                if isinstance(ref_obj, dict) and ref_obj.get("frame") is not None:
+                    continue
+                if infer_missing_datum_frames and infer_datum_frame(ref_obj) is not None:
+                    continue
+
+        if code in ("CROSSCAD_PROFILE_INVALID", "SCHEMA_VALIDATION_ERROR"):
+            if any(
+                p.startswith(path + ".")
+                or p.startswith(path + "[")
+                or path.startswith(p + ".")
+                or path.startswith(p + "[")
+                for p in covered_paths
+            ):
+                continue
+            if "'near' is a required property" in msg and _is_creo_circle_anchor(
+                _resolve_json_path(graph, path)
+            ):
+                continue
+
+        if schema_version == PROFILE_120_SCHEMA and (has_creo_120_preview or not has_extrude_node):
+            # M2 / Pre-03 defers 1.2 contract reconciliation for Creo v0.122.0 preview
+            # nodes (surface_cut, var_fillet) and surface-only 1.2 graphs until CrossCAD-IR@v1.2.0.
+            if code == "MISSING_EXTRUDE_DIRECTION_BASIS":
+                continue
+            target_node = _resolve_json_path(graph, node_prefix) if node_prefix else None
+            if (
+                isinstance(target_node, dict)
+                and target_node.get("type") in NEW_PROFILE_120
+                and code
+                in ("UNKNOWN_NODE_TYPE", "CROSSCAD_PROFILE_INVALID", "SCHEMA_VALIDATION_ERROR")
+            ):
+                continue
+
+        _issue(
+            errors,
+            code=code,
+            path=path,
+            node_id=node_id,
+            message=msg,
+        )
+        covered_paths.add(path)
+        if (
+            node_id
+            and node_id in compat_by_id
+            and compat_by_id[node_id].get("status") == "validated"
+        ):
+            compat_by_id[node_id]["status"] = "error"
+            compat_by_id[node_id]["reason_code"] = code
+            compat_by_id[node_id]["hint"] = msg
 
 
 def default_profile_version(schema_version: str | None) -> str:
@@ -2760,6 +2949,17 @@ def validate_profile(
 
         if nid_key:
             seen[nid_key] = ntype
+
+    _merge_crosscad_ir_contract_checks(
+        graph,
+        schema_version=schema_version,
+        profile_version=profile_version,
+        allow_external_refs=allow_external_refs,
+        infer_missing_datum_frames=infer_missing_datum_frames,
+        errors=errors,
+        gaps=gaps,
+        compatibility=compatibility,
+    )
 
     return ProfileReport(
         ok=(not errors and not gaps),

@@ -13,6 +13,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+import crosscad_ir
+
 from creo_mechdog.crosscad.analysis_doc import (
     build_creo_analysis_doc,
     build_verification_report,
@@ -28,7 +30,10 @@ from creo_mechdog.crosscad.profile import (
     MAX_IR_FILE_BYTES,
     _no_duplicate_json_keys,
     _reject_json_constant,
+    _select_crosscad_ir_profile,
+    crosscad_ir_contract_version,
     load_ir_document,
+    validate_profile,
 )
 
 
@@ -57,6 +62,98 @@ def _read_strict_json(path: Path) -> object:
         object_pairs_hook=_no_duplicate_json_keys,
         parse_constant=_reject_json_constant,
     )
+
+
+def _adapter_version_label() -> str:
+    try:
+        from version import VERSION
+
+        return f"MCP_CREO_MechDog {VERSION}"
+    except Exception:
+        return "MCP_CREO_MechDog"
+
+
+def _run_conformance_adapter(level: str, input_file: Path, output_file: Path) -> int:
+    """Offline CrossCAD-IR L1/L2 conformance adapter (CR-06, Appendix H.2)."""
+    base: dict[str, object] = {
+        "adapter": _adapter_version_label(),
+        "crosscad_ir": crosscad_ir_contract_version(),
+        "level": level,
+        "native_called": False,
+        "accepted": False,
+        "compiled": False,
+        "codes": [],
+        "gaps": [],
+        "warnings": [],
+    }
+    try:
+        graph = _read_strict_json(input_file)
+    except (OSError, ValueError) as exc:
+        base["codes"] = ["INVALID_JSON"]
+        base["warnings"] = [{"code": "INVALID_JSON", "message": str(exc)}]
+        _write_json(output_file, base)
+        return 0
+
+    if not isinstance(graph, dict):
+        base["codes"] = ["INVALID_GRAPH_TYPE"]
+        _write_json(output_file, base)
+        return 0
+
+    sv = graph.get("schema_version") if isinstance(graph.get("schema_version"), str) else None
+    pv = graph.get("profile_version") if isinstance(graph.get("profile_version"), str) else ""
+    cx_profile = _select_crosscad_ir_profile(sv, pv)
+    cx_report = crosscad_ir.validate(graph, profile=cx_profile)
+    creo_report = validate_profile(graph, infer_missing_datum_frames=False)
+
+    codes: list[str] = []
+    for err in cx_report.errors:
+        code = str(err.get("code") or "")
+        if code and code not in codes:
+            codes.append(code)
+    for err in creo_report.errors:
+        code = str(err.get("code") or "")
+        if code and code not in codes:
+            codes.append(code)
+
+    gaps: list[dict[str, object]] = list(creo_report.gaps)
+    seen_gap_keys = {(g.get("code"), g.get("path")) for g in gaps}
+    for cx_gap in cx_report.gaps:
+        key = (cx_gap.get("code"), cx_gap.get("path"))
+        if key not in seen_gap_keys:
+            gaps.append(dict(cx_gap))
+            seen_gap_keys.add(key)
+
+    warnings: list[dict[str, object]] = list(creo_report.warnings)
+    for cx_warn in cx_report.warnings:
+        warnings.append(dict(cx_warn))
+
+    accepted = (not cx_report.errors) and (not creo_report.errors)
+    compiled = False
+
+    if level == "L2" and accepted and not gaps:
+        try:
+            res = compile_sw_graph(graph, allow_external_refs=False)
+            compiled = True
+            warnings.extend(res.warnings)
+        except CrossCADCompilationError as exc:
+            compiled = False
+            for err in exc.payload.get("errors") or ():
+                code = str(err.get("code") or "")
+                if code and code not in codes:
+                    codes.append(code)
+            for g in exc.payload.get("gaps") or ():
+                key = (g.get("code"), g.get("path"))
+                if key not in seen_gap_keys:
+                    gaps.append(g)
+                    seen_gap_keys.add(key)
+
+    base["accepted"] = accepted
+    base["compiled"] = compiled if level == "L2" else False
+    base["codes"] = codes
+    base["gaps"] = gaps
+    base["warnings"] = warnings
+    _write_json(output_file, base)
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -231,7 +328,35 @@ def main(argv: list[str] | None = None) -> int:
         help="Optional output path for the staged assembly build plan JSON",
     )
 
+    conf_cmd = sub.add_parser(
+        "conformance-adapter",
+        help="Offline CrossCAD-IR L1/L2 conformance adapter (zero Creo calls).",
+    )
+    conf_cmd.add_argument(
+        "--level",
+        required=True,
+        choices=["L1", "L2"],
+        help="Conformance level to execute (L1=validation, L2=offline compilation)",
+    )
+    conf_cmd.add_argument(
+        "--in",
+        dest="input_file",
+        required=True,
+        type=Path,
+        help="Path to raw CrossCAD-IR fixture JSON",
+    )
+    conf_cmd.add_argument(
+        "--out",
+        dest="output_file",
+        required=True,
+        type=Path,
+        help="Path to write conformance adapter verdict JSON",
+    )
+
     args = parser.parse_args(argv)
+    if args.command == "conformance-adapter":
+        return _run_conformance_adapter(args.level, args.input_file, args.output_file)
+
     if args.command == "export-analysis":
         try:
             raw_obj = _read_strict_json(args.input_file)
