@@ -263,17 +263,13 @@ def map_sketch_profile(
                     }
                 )
                 continue
-            has_deg_or_order = prim.get("degree") is not None or (
-                isinstance(prim.get("order"), int)
-                and not isinstance(prim.get("order"), bool)
-                and prim["order"] >= 2
+            # D18 / BUG-380: whenever explicit control_points + knots are supplied, honor the
+            # exact NURBS definition (inferring degree from len(knots) - n_cp - 1 when omitted)
+            # instead of silently falling back to through_points interpolation of points[].
+            has_cp_knots = prim.get("control_points") is not None and (
+                prim.get("knots") is not None or is_periodic
             )
-            # D18: prefer exact NURBS triplet whenever present (accepts degree or SW order=degree+1).
-            if (
-                prim.get("control_points") is not None
-                and prim.get("knots") is not None
-                and has_deg_or_order
-            ):
+            if has_cp_knots:
                 raw_cp = prim["control_points"]
                 cp_mm: list[list[float]] = []
                 if isinstance(raw_cp, list) and raw_cp and isinstance(raw_cp[0], (list, tuple)):
@@ -282,18 +278,71 @@ def map_sketch_profile(
                     cp_mm = [
                         pt2_m_to_mm([raw_cp[i], raw_cp[i + 1]]) for i in range(0, len(raw_cp), 2)
                     ]
+                knots_list = (
+                    [float(k) for k in prim["knots"]]
+                    if isinstance(prim.get("knots"), list)
+                    and all(
+                        isinstance(k, (int, float)) and not isinstance(k, bool)
+                        for k in prim["knots"]
+                    )
+                    else None
+                )
                 degree_val = (
                     int(prim["degree"])
-                    if prim.get("degree") is not None
-                    else int(prim["order"]) - 1
+                    if prim.get("degree") is not None and not isinstance(prim["degree"], bool)
+                    else (
+                        int(prim["order"]) - 1
+                        if isinstance(prim.get("order"), int)
+                        and not isinstance(prim["order"], bool)
+                        else (
+                            len(knots_list) - len(cp_mm) - 1
+                            if knots_list is not None and not is_periodic
+                            else 0
+                        )
+                    )
                 )
+                knot_count_ok = (
+                    is_periodic
+                    or knots_list is None
+                    or len(knots_list) == len(cp_mm) + degree_val + 1
+                )
+                if not cp_mm or degree_val < 1 or not knot_count_ok:
+                    gaps.append(
+                        {
+                            "code": "GAP_INVALID_NURBS_KNOTS",
+                            "node_id": node_id,
+                            "path": f"profile[{idx}]",
+                            "message": (
+                                f"Spline '{name}' NURBS definition inconsistent: {len(cp_mm)} control "
+                                f"points, {len(knots_list) if knots_list is not None else None} knots, "
+                                f"degree {degree_val}; expected len(knots) = n_ctrl + degree + 1."
+                            ),
+                            "hint": "Fix control_points/knots lengths or pass explicit degree matching the knots vector; refusing to silently ignore explicit knots.",
+                        }
+                    )
+                    continue
                 ent = {
                     "type": "b_spline",
                     "name": name,
                     "degree": degree_val,
                     "control_points": cp_mm,
-                    "knots": [float(k) for k in prim["knots"]],
+                    "knots": knots_list,
                 }
+                if knots_list is None:
+                    ent.pop("knots", None)
+                if isinstance(prim.get("points"), list):
+                    warnings.append(
+                        {
+                            "code": "NURBS_KNOTS_PREFERRED_OVER_POINTS",
+                            "node_id": node_id,
+                            "path": f"profile[{idx}]",
+                            "message": (
+                                f"Spline '{name}' supplied both NURBS control_points/knots and "
+                                "points[]; exact NURBS knots/control_points take precedence over "
+                                "through_points interpolation."
+                            ),
+                        }
+                    )
                 if is_periodic:
                     ent["periodic"] = True
                 if isinstance(prim.get("weights"), list):

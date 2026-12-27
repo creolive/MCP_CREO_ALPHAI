@@ -1,12 +1,12 @@
 # 统一开发台账（按功能域）
 
-最新正式版 **0.127.0**（2026-12-27 MINOR，公开工具 130 / 默认 compact 20，内置种子 12 枚，内置工程配方 15 篇；合入 `FEAT-257` 含 `native/ir_source_assembly.cpp` 1 行惯量导出并已重编 `creo_worker.exe`）。交付 `DEV-144`（升锁 `crosscad-ir@v1.2.0`、拆除预览豁免、执行 `surface_cut`/`var_fillet` 冻结契约与缺省 `box` 对齐 `front`）、`BUG-379`（手写夹具出处规则与 BR-03/曲面变圆角解析基准）及 `FEAT-257` Creo 侧补证子项（重开截面、快照实例绑定、装配惯量导出、首凸台偏移方向），Creo 10 实机 **7/7** 目标全部 `PASS_CORE_STRICT`（6/6 全非空指标、`final_reload`），服务声明保持 `"L2"`。`DEV-144`/`BUG-379` 已移入[完成档案](BACKLOG_COMPLETED.md)。开放台账维持 **3** 项（`FEAT-123`、`FEAT-032`、`FEAT-257`）。历史交付详情见[完成档案](BACKLOG_COMPLETED.md)。
+最新正式版 **0.127.0**（2026-12-27 MINOR，公开工具 130 / 默认 compact 20，内置种子 12 枚，内置工程配方 15 篇；合入 `FEAT-257` 含 `native/ir_source_assembly.cpp` 1 行惯量导出并已重编 `creo_worker.exe`）。交付 `DEV-144`（升锁 `crosscad-ir@v1.2.0`、拆除预览豁免、执行 `surface_cut`/`var_fillet` 冻结契约与缺省 `box` 对齐 `front`）、`BUG-379`（手写夹具出处规则与 BR-03/曲面变圆角解析基准）及 `FEAT-257` Creo 侧补证子项（重开截面、快照实例绑定、装配惯量导出、首凸台偏移方向），Creo 10 实机 **7/7** 目标全部 `PASS_CORE_STRICT`（6/6 全非空指标、`final_reload`），服务声明保持 `"L2"`。`DEV-144`/`BUG-379` 已移入[完成档案](BACKLOG_COMPLETED.md)。开放台账当前 **4** 项（正式版既有 `FEAT-123`、`FEAT-032`、`FEAT-257` 3 项，另有未发版分支 `codex/bug380-sunglasses-ir-c1-preview` 上的 1 项本批修复项）。历史交付详情见[完成档案](BACKLOG_COMPLETED.md)。
 ## 使用与计数
 
 - **轻量规则（DEV-140）**：本台账只追踪**真正待办或尚未合入发版**的事项，按 9 大功能域分组；日常小缺陷/小改进直接记一行（可不建独立 `docs/work-items/<ID>.md`），仅跨模块/大改动按需建卡。
 - **验收标准**：本地自动化门禁（`tools/dev_check.py` + `tools/blackbox/` 公开 MCP 黑盒 / Creo 10 实机）+ AI Agent 实际建新模型、视觉与几何合理即可关闭；已取消 WorkBuddy 人工黑盒与 Creo 9/12.4 跨版本对照门槛（收到新反馈再开新缺陷）。
 
-当前唯一 ID **3**（BUG **0**、FEAT **3**、DEV **0**）；按功能域统计如下（供 `tools/check_backlog_counts.py` 自检）：
+当前唯一 ID **4**（BUG **1**、FEAT **3**、DEV **0**）；按功能域统计如下（供 `tools/check_backlog_counts.py` 自检）：
 
 | 当前分类 | 唯一 ID 数 |
 | --- | --- |
@@ -14,7 +14,7 @@
 | 基础实体与特征编辑 | 1 |
 | 圆角与倒角 | 0 |
 | 阵列、镜像与多实体 | 1 |
-| 曲面、放样与种子库 | 0 |
+| 曲面、放样与种子库 | 1 |
 | 钣金 | 0 |
 | 装配与干涉 | 0 |
 | 工程图、检测与视觉预览 | 0 |
@@ -42,7 +42,11 @@
 
 ## 曲面、放样与种子库
 
-当前无开放待办（`FEAT-101` 已于 `0.112.1` 完成 Creo 10 常驻回调实机闭环并归档至[完成档案](BACKLOG_COMPLETED.md)）。
+| ID | 优先级 | 状态 | 目标版本 | 简短目标 / 下一步 |
+| --- | --- | --- | --- | --- |
+| BUG-380 | P1 | 分支已修复未发版（本仓侧已实机验证；上游导出字段待协同） | 下一发版版本（分支 codex/bug380-sunglasses-ir-c1-preview） | 修复 L1 与 C1 契约矛盾：C1 白名单补 `surface_bodies`/`keep`；隐式目标只统计“未消耗且未被后续裁剪替代的存活曲面片”（排除草图、`thicken` 已消耗片与实体特征），候选 `types` 与 `source_ids` 一一对应；自由曲面/闭合样条/非竖直线裁剪草图经 FEAT-241 草图帘面展开为原生 `surface_trim` 直裁（`TRIM_TOOL_AS_SKETCH_CURTAIN`）；`spline` 显式 `control_points`+`knots` 未被扁平 `points` 静默改走插值（优先保留节点矢量并推断 `degree`，省略 `degree`/`order` 时 L1 仍需带扁平 `points`）。上游协同（不在本仓）：SW 导出器在 `.ir.json` `trim_surface` 节点补写 `surface_bodies` 数组。 |
+
+（历史项归档：`FEAT-101` 已于 `0.112.1` 完成 Creo 10 常驻回调实机闭环并移入[完成档案](BACKLOG_COMPLETED.md)。）
 
 ## 钣金
 
@@ -54,8 +58,10 @@
 
 ## 工程图、检测与视觉预览
 
-当前无开放待办（`FEAT-013` 已于 `0.111.0` 交付并归档至[完成档案](BACKLOG_COMPLETED.md)）。
+| ID | 优先级 | 状态 | 目标版本 | 简短目标 / 下一步 |
+| --- | --- | --- | --- | --- |
 
+（历史项归档：`FEAT-013` 已于 `0.111.0` 交付并移入[完成档案](BACKLOG_COMPLETED.md)。）
 ## MCP 协议、IR 与工程治理
 
 | ID | 优先级 | 状态 | 目标版本 | 简短目标 / 下一步 |

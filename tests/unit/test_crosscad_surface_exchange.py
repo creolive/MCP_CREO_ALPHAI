@@ -180,7 +180,7 @@ class SurfaceExchangeTests(unittest.TestCase):
             ("trim_surface", dict(mutual=True)),
             ("trim_surface", dict(keep_or_remove="remove")),
             ("trim_surface", dict(sew_surface=True)),
-            ("trim_surface", dict(pick_points=[[0.01, 0.01, 0]])),
+            ("trim_surface", dict(pick_points=[])),
         ]:
             with self.subTest(kind=kind, fields=fields):
                 g = graph(kind)

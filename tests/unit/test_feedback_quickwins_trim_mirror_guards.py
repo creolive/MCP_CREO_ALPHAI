@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import ast
+import re
 import unittest
 from unittest.mock import patch
 
@@ -77,6 +79,11 @@ def _sweep_graph_with_trim() -> dict:
                 "id": "sk_trim",
                 "type": "sketch",
                 "ref": {"datum": "top"},
+                "frame": {
+                    "origin": [0.0, 0.0, 0.0],
+                    "xdir": [1.0, 0.0, 0.0],
+                    "ydir": [0.0, 0.0, -1.0],
+                },
                 "profile": [{"kind": "line", "x1": 0.03, "y1": -0.05, "x2": 0.03, "y2": 0.05}],
             },
             {
@@ -91,25 +98,27 @@ def _sweep_graph_with_trim() -> dict:
 
 
 class TrimSourceDiagnosticsTests(unittest.TestCase):
-    def test_single_sweep_source_reports_type_not_uniqueness(self):
-        with self.assertRaises(CrossCADCompilationError) as ctx:
-            compile_sw_graph(_sweep_graph_with_trim())
-        gaps = [g for g in ctx.exception.gaps if g["node_id"] == "tr1"]
-        self.assertEqual(len(gaps), 1)
-        g = gaps[0]
-        self.assertEqual(g["code"], "GAP_EXT_PRECONDITION_FAILED")
-        self.assertIn("surface_sweep", g["message"])
-        self.assertIn("outside the C1 planar trim subset", g["message"])
-        self.assertNotIn("not unique", g["message"])
-        self.assertIn("surface_trim", g["hint"])
-        self.assertIn("surf_sw", g["hint"])
-        self.assertIn("kept_quilt_id", g["hint"])
-        self.assertFalse(ctx.exception.payload["native_called"])
+    def test_single_sweep_source_compiles_via_sketch_curtain(self):
+        # BUG-380: freeform surface_sweep sheet + string trim_tool sketch now lowers to
+        # native surface_trim via FEAT-241 curtain instead of GAP_EXT_PRECONDITION_FAILED.
+        r = compile_sw_graph(_sweep_graph_with_trim())
+        raw_trim = next(op for op in r.raw_operations if op.get("label") == "tr1")
+        self.assertEqual(raw_trim["op"], "surface_trim")
+        self.assertEqual(raw_trim["target"], {"kind": "quilt_feature", "label": "surf_sw"})
+        self.assertEqual(raw_trim["tool"], {"kind": "sketch", "label": "sk_trim"})
+        self.assertEqual(raw_trim["keep_near_point"], [20.0, 0.0, 0.0])
+        # validate_operations expands the sketch curtain into <label>_curtain surface extrude.
+        curtain = next(op for op in r.operations if op.get("label") == "tr1_curtain")
+        self.assertEqual(curtain["op"], "extrude")
+        self.assertEqual(curtain["mode"], "surface")
+        expanded_trim = next(op for op in r.operations if op.get("label") == "tr1")
+        self.assertEqual(expanded_trim["tool"], {"kind": "quilt_feature", "label": "tr1_curtain"})
+        codes = [w["code"] for w in r.warnings]
+        self.assertIn("TRIM_TOOL_AS_SKETCH_CURTAIN", codes)
 
-    def test_multiple_prior_non_sketch_nodes_reports_non_unique_count(self):
+    def test_multiple_live_sheets_require_explicit_surface_bodies_with_aligned_types(self):
         g = _sweep_graph_with_trim()
         nodes = g["nodes"]
-        # Add a second independent planar surface before the trim.
         insert_at = next(i for i, n in enumerate(nodes) if n["id"] == "sk_trim")
         extra = [
             _sk_rect("sk_rect2", cx=0.2),
@@ -118,11 +127,30 @@ class TrimSourceDiagnosticsTests(unittest.TestCase):
         g["nodes"] = nodes[:insert_at] + extra + nodes[insert_at:]
         with self.assertRaises(CrossCADCompilationError) as ctx:
             compile_sw_graph(g)
+        self.assertFalse(ctx.exception.payload["native_called"])
         gap = next(x for x in ctx.exception.gaps if x["node_id"] == "tr1")
+        self.assertEqual(gap["code"], "GAP_EXT_PRECONDITION_FAILED")
         self.assertIn("not unique", gap["message"])
-        self.assertIn("surf_sw", gap["message"])
-        self.assertIn("sf2", gap["message"])
-        self.assertIn("Multiple prior non-sketch nodes exist", gap["hint"])
+        self.assertIn("surface_bodies", gap["hint"])
+        m = re.search(r"nodes: (\[.*\]) of types (\[.*\])", gap["message"])
+        self.assertIsNotNone(m)
+        ids = ast.literal_eval(m.group(1))
+        types = ast.literal_eval(m.group(2))
+        self.assertEqual(ids, ["surf_sw", "sf2"])
+        self.assertEqual(types, ["surface_sweep", "surface_planar"])
+        self.assertEqual(len(ids), len(types))
+
+        # Explicit surface_bodies removes the ambiguity and selects the target sheet.
+        g2 = _sweep_graph_with_trim()
+        nodes2 = g2["nodes"]
+        insert_at2 = next(i for i, n in enumerate(nodes2) if n["id"] == "sk_trim")
+        g2["nodes"] = nodes2[:insert_at2] + extra + nodes2[insert_at2:]
+        for n in g2["nodes"]:
+            if n["id"] == "tr1":
+                n["surface_bodies"] = ["surf_sw"]
+        r = compile_sw_graph(g2)
+        raw_trim = next(op for op in r.raw_operations if op.get("label") == "tr1")
+        self.assertEqual(raw_trim["target"], {"kind": "quilt_feature", "label": "surf_sw"})
 
     def test_valid_planar_sketch_trim_still_compiles(self):
         g = {

@@ -29,6 +29,21 @@ SURFACE_NODES = frozenset(
     }
 )
 
+# IR node types that produce an unmerged surface quilt addressable by a feature label.
+_TRIM_SHEET_PRODUCERS = frozenset(
+    {
+        "surface_planar",
+        "surface_fill",
+        "surface_sweep",
+        "surface_extrude",
+        "surface_revolve",
+        "surface_offset",
+        "surface_loft",
+        "trim_surface",
+        "knit_surface",
+    }
+)
+
 
 class SurfaceGap(ValueError):
     def __init__(self, reason: str, hint: str):
@@ -475,29 +490,30 @@ def _translated_loft(node: Node, sketches: dict[str, Node]) -> Node:
     )
 
 
-def _native_planar_route_hint(source_ids: list[str], purpose: str) -> str:
+def _native_planar_route_hint(
+    source_ids: list[str] | str | None = None, purpose: str = "trim"
+) -> str:
+    if isinstance(source_ids, str):
+        ids: list[str] = [source_ids] if source_ids else []
+    else:
+        ids = [str(s) for s in (source_ids or []) if s]
     target_hint = (
-        f"target an explicit upstream quilt feature such as {source_ids[0]!r}"
-        if source_ids
+        f"target an explicit upstream quilt feature such as {ids[0]!r}"
+        if ids
         else "target an explicit upstream quilt feature"
     )
     multi_note = (
-        f"Multiple prior non-sketch nodes exist ({len(source_ids)}); "
-        if len(source_ids) > 1
-        else ""
+        f"Multiple unconsumed prior sheet candidates exist ({ids}); " if len(ids) > 1 else ""
     )
     if purpose == "trim":
         return (
-            "C1 auto-trim only covers a single XY rectangular surface_planar/surface_fill "
-            "(vertical line sketch tool) and its cascaded XY trims via surface_bodies + right/top "
-            f"datum tools. {multi_note}For freeform sheets (surface_sweep, surface_extrude, "
-            "surface_offset) split execution into a native creo_execute_plan stage with "
+            "C1 trim_surface supports explicit surface_bodies=['<sheet_id>'] targets (planar, "
+            "revolve, sweep, extrude, fill, offset, loft sheets) with sketch tools lowered via "
+            f"the native FEAT-241 sketch curtain. {multi_note}If several live sheets remain, set "
+            "surface_bodies to one of them. For custom native stages you can still run "
             "surface_trim(target={'kind':'quilt_feature','label':'<surf_label>'}, "
-            "tool={'kind':'sketch','label':'<trim_sketch>'} or {'kind':'datum_plane','label':...} "
-            "or {'kind':'quilt_feature','label':...}, keep_near_point=[x_mm,y_mm,z_mm]) "
-            f"({target_hint}; sketch tools auto-expand into a trimming curtain per FEAT-241), "
-            "then thicken from that label or mirror using kind='quilt' with the receipt's "
-            "kept_quilt_id/result_quilt_id."
+            "tool={'kind':'sketch','label':'<trim_sketch>'} or {'kind':'datum_plane','label':...}, "
+            f"keep_near_point=[x_mm,y_mm,z_mm]) in a separate creo_execute_plan stage ({target_hint})."
         )
     return (
         "C1 auto-offset only covers a single XY rectangular surface_planar/surface_fill. "
@@ -506,36 +522,120 @@ def _native_planar_route_hint(source_ids: list[str], purpose: str) -> str:
     )
 
 
+def _is_sheet_producing_node(n: Node) -> bool:
+    ntype = n.get("type")
+    if ntype not in _TRIM_SHEET_PRODUCERS or not isinstance(n.get("id"), str):
+        return False
+    if ntype == "knit_surface" and n.get("try_to_form_solid") is True:
+        return False
+    return True
+
+
+def _live_trim_sheet_candidates(prior: list[Node]) -> list[Node]:
+    """Return quilt sheets still live and unconsumed in world space before this node.
+
+    Solid bodies (thicken, extrude, combine, ...) never enter the candidate set. A sheet is
+    removed once thickened/solidified or merged away, and a trim_surface supersedes its target
+    sheet as the live handle for that underlying surface.
+    """
+    live: list[Node] = []
+    for n in prior:
+        ntype = n.get("type")
+        if ntype == "thicken":
+            surf = n.get("surface")
+            live = [item for item in live if item.get("id") != surf]
+        elif ntype == "knit_surface":
+            raw_surfs = n.get("surfaces")
+            surfs = (
+                {s for s in raw_surfs if isinstance(s, str)}
+                if isinstance(raw_surfs, list)
+                else set()
+            )
+            live = [item for item in live if item.get("id") not in surfs]
+            if _is_sheet_producing_node(n):
+                live.append(n)
+        elif ntype == "trim_surface":
+            sb = n.get("surface_bodies")
+            explicit = {s for s in sb if isinstance(s, str)} if isinstance(sb, list) else set()
+            if explicit:
+                live = [item for item in live if item.get("id") not in explicit]
+            elif len(live) == 1:
+                live = []
+            if isinstance(n.get("id"), str):
+                live.append(n)
+        elif _is_sheet_producing_node(n):
+            live.append(n)
+    return live
+
+
+def _planar_sheet_bounds_m(src: Node, sketches: dict[str, Node]) -> tuple[Any, Any]:
+    if src.get("type") == "surface_planar":
+        _fields(src, "type", "id", "sketch")
+        key = src.get("sketch")
+    else:
+        key = _boundary(src)
+    return _rectangle(sketches, str(key))
+
+
+def _resolve_trim_sheet(prior: list[Node], node: Node, *, purpose: str = "trim") -> Node:
+    subject = "Trim target" if purpose == "trim" else "Offset source"
+    sb = node.get("surface_bodies")
+    prior_by_id = {n.get("id"): n for n in prior if isinstance(n.get("id"), str)}
+    if sb is not None:
+        if not (isinstance(sb, list) and len(sb) == 1 and isinstance(sb[0], str)):
+            raise SurfaceGap(
+                "Ambiguous trim target.",
+                "Set surface_bodies to a single earlier quilt-sheet id, or omit it when exactly one live sheet remains.",
+            )
+        target_id = sb[0]
+        src = prior_by_id.get(target_id)
+        if src is None:
+            raise SurfaceGap(
+                f"Unknown trim target sheet {target_id!r}.",
+                "Reference an earlier quilt-producing node id (e.g. surface_sweep, surface_planar, trim_surface) in surface_bodies.",
+            )
+        if not _is_sheet_producing_node(src):
+            raise SurfaceGap(
+                f"{subject} sheet id {target_id!r} has non-sheet type {src.get('type')!r}.",
+                "surface_bodies must reference a quilt-producing surface node, not a solid feature or sketch.",
+            )
+        return src
+    sources = _live_trim_sheet_candidates(prior)
+    if len(sources) != 1:
+        source_ids = [str(n.get("id")) for n in sources]
+        types = [str(n.get("type")) for n in sources]
+        raise SurfaceGap(
+            f"{subject} sheet is not unique ({len(sources)} unconsumed sheet prior nodes: "
+            f"{source_ids} of types {types}).",
+            (
+                f"Set surface_bodies=['<sheet_id>'] on {node.get('id')!r} to name the target sheet explicitly"
+                + (f" (candidates include {source_ids}). " if source_ids else ". ")
+                + _native_planar_route_hint(source_ids, purpose)
+            ),
+        )
+    return sources[0]
+
+
+def resolve_trim_target_sheet_id(node: Node, prior: list[Node]) -> str:
+    """Resolve the earlier quilt-sheet node id targeted by a trim_surface node."""
+    return str(_resolve_trim_sheet(prior, node, purpose="trim")["id"])
+
+
 def _source(
     prior: list[Node],
     sketches: dict[str, Node],
     purpose: str = "trim",
 ) -> tuple[str, list[float], list[float]]:
-    # Ordinary trim identifies a region, not a target body. Never pick the
-    # last quilt by convention when a second candidate or a body is present.
-    sources = [n for n in prior if n.get("type") != "sketch"]
-    source_ids = [str(n.get("id")) for n in sources if n.get("id") is not None]
-    subject = "Trim target" if purpose == "trim" else "Offset source"
-    if len(sources) != 1:
-        kinds = sorted({str(n.get("type")) for n in sources})
-        raise SurfaceGap(
-            f"{subject} sheet is not unique ({len(sources)} non-sketch prior nodes: {source_ids} of types {kinds}).",
-            _native_planar_route_hint(source_ids, purpose),
-        )
-    src_type = sources[0].get("type")
+    src = _resolve_trim_sheet(prior, {}, purpose=purpose)
+    src_type = src.get("type")
     if src_type not in ("surface_planar", "surface_fill"):
+        source_ids = [str(src.get("id"))] if src.get("id") else []
         raise SurfaceGap(
-            f"{subject} sheet type '{src_type}' is outside the C1 planar {purpose} subset "
-            f"(source id {sources[0].get('id')!r}).",
+            f"{'Trim target' if purpose == 'trim' else 'Offset source'} sheet type '{src_type}' "
+            f"is outside the C1 planar {purpose} subset (source id {src.get('id')!r}).",
             _native_planar_route_hint(source_ids, purpose),
         )
-    src = sources[0]
-    if src["type"] == "surface_planar":
-        _fields(src, "type", "id", "sketch")
-        key = src.get("sketch")
-    else:
-        key = _boundary(src)
-    return src["id"], *_rectangle(sketches, key)
+    return str(src["id"]), *_planar_sheet_bounds_m(src, sketches)
 
 
 def _boundary(node: Node) -> str:
@@ -1104,32 +1204,87 @@ def _trim_sketch(
     warnings: list[Node],
 ) -> list[Node]:
     label = node["id"]
-    source, lo, hi = _source(prior, sketches)
     _fields(
-        node, "id", "type", "trim_tool", "keep_or_remove", "mutual", "pick_points", "sew_surface"
+        node,
+        "id",
+        "type",
+        "trim_tool",
+        "surface_bodies",
+        "keep_or_remove",
+        "keep",
+        "mutual",
+        "pick_points",
+        "sew_surface",
     )
     picks = node.get("pick_points")
     if (
         node.get("mutual", False) is not False
         or node.get("sew_surface", False) is not False
         or node.get("keep_or_remove", "keep") != "keep"
+        or node.get("keep", True) is not True
         or not isinstance(picks, list)
         or len(picks) != 1
         or not is_vec3(picks[0])
     ):
         raise SurfaceGap(
             "Unsupported trim region selection.",
-            "Use ordinary keep trim with one interior point and no sewing.",
+            "Use ordinary keep trim (keep_or_remove='keep') with one interior point and no sewing.",
         )
     tool = node.get("trim_tool")
     if tool in ("front", "right", "top"):
         raise SurfaceGap(
             "Ambiguous datum tool.", "Name a crossing line sketch with a non-datum id."
         )
-    x, a, b = _vertical(_primitive(sketches, tool, "line"))
-    px, py, pz = picks[0]
-    if not (
-        x > 1e-5
+    if not isinstance(tool, str) or tool not in sketches or sketches[tool].get("type") != "sketch":
+        raise SurfaceGap(
+            "Unsupported trim tool sketch.",
+            "Reference an earlier 2D sketch id in trim_tool (or pass a datum dict to trim_tool).",
+        )
+    prior_ids = {n.get("id") for n in prior}
+    if tool not in prior_ids:
+        raise SurfaceGap(
+            f"Trim tool sketch {tool!r} is not an earlier sketch before {label!r}.",
+            "Place the tool sketch before trim_surface in the feature graph.",
+        )
+    if not _real_profile(sketches[tool].get("profile")):
+        raise SurfaceGap(
+            f"Trim tool sketch {tool!r} has no real profile entities.",
+            "Provide a non-construction line, curve, or closed sketch profile as the trim tool.",
+        )
+
+    src = _resolve_trim_sheet(prior, node, purpose="trim")
+    source = str(src["id"])
+
+    # Keep the exact datum-plane shortcut for canonical XY vertical-line cuts on an
+    # XY planar/fill sheet; all other target sheets / sketch tools lower to native
+    # surface_trim via the FEAT-241 sketch-curtain expansion.
+    lo: Any = None
+    hi: Any = None
+    x: Any = None
+    a: Any = None
+    b: Any = None
+    px: Any = None
+    py: Any = None
+    pz: Any = None
+    if src.get("type") in ("surface_planar", "surface_fill"):
+        try:
+            lo, hi = _planar_sheet_bounds_m(src, sketches)
+            x, a, b = _vertical(_primitive(sketches, tool, "line"))
+            px, py, pz = picks[0]
+        except SurfaceGap:
+            lo = hi = None
+            x = a = b = None
+            px = py = pz = None
+    if (
+        lo is not None
+        and hi is not None
+        and x is not None
+        and a is not None
+        and b is not None
+        and px is not None
+        and py is not None
+        and pz is not None
+        and x > 1e-5
         and a <= lo[1]
         and b >= hi[1]
         and lo[0] + 1e-5 < x < hi[0] - 1e-5
@@ -1138,30 +1293,46 @@ def _trim_sketch(
         and lo[1] + 1e-5 < py < hi[1] - 1e-5
         and abs(px - x) > 1e-5
     ):
-        raise SurfaceGap(
-            "Trim line or point is not safely inside the sheet.",
-            "Span the rectangle at positive X. Keep the sample >0.01 mm from edges and the cut.",
+        key = make_unique_label(label, "_plane", reserved)
+        warnings.append(
+            dict(
+                node_id=label,
+                code="TRIM_TOOL_AS_DATUM",
+                message="The cut plane uses the line's current X. Recompile after changing the tool sketch.",
+            )
         )
-    key = make_unique_label(label, "_plane", reserved)
+        return [
+            dict(
+                op="datum_plane",
+                label=key,
+                reference=dict(kind="datum_plane", axis="x", offset=0),
+                offset=m_to_mm(x),
+            ),
+            dict(
+                op="surface_trim",
+                label=label,
+                target=dict(kind="quilt_feature", label=source),
+                tool=dict(kind="datum_plane", label=key),
+                keep_near_point=pt3_m_to_mm(picks[0]),
+            ),
+        ]
+
     warnings.append(
         dict(
             node_id=label,
-            code="TRIM_TOOL_AS_DATUM",
-            message="The cut plane uses the line's current X. Recompile after changing the tool sketch.",
+            code="TRIM_TOOL_AS_SKETCH_CURTAIN",
+            message=(
+                "Sketch trim lowered to native surface_trim via the FEAT-241 sketch-curtain "
+                "surface extrude; pick_points[0] selects the retained side."
+            ),
         )
     )
     return [
         dict(
-            op="datum_plane",
-            label=key,
-            reference=dict(kind="datum_plane", axis="x", offset=0),
-            offset=m_to_mm(x),
-        ),
-        dict(
             op="surface_trim",
             label=label,
             target=dict(kind="quilt_feature", label=source),
-            tool=dict(kind="datum_plane", label=key),
+            tool=dict(kind="sketch", label=tool),
             keep_near_point=pt3_m_to_mm(picks[0]),
         ),
     ]
