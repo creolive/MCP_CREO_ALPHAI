@@ -28,7 +28,7 @@
 
 | 门禁 / 场景 | 实测结果 | 结论 |
 | --- | --- | --- |
-| `tools/live_tests/test_v0122_feedback_quickwins_live.py`（Creo 12.4.0.0，合并 `0.124.0` 后实机通过 `stamp=98346858`，合并 `0.125.1` 后离线回归覆盖新增 CATIA/M3 分支） | 5 组实机场景全部通过（含眼镜全图剩余 4 GAP 精确断言、T1 扫掠面积、T2 三种镜像体积、T4 预检拦截、草图刀自由曲面裁剪与 T6 新回执字段），全部 `saved_file_reloaded_and_verified=true`；另探针验证 `kind='quilt'` 镜像加厚体积 `3460.660193 mm³` 对源侧 `3460.66034 mm³` | 通过 |
+| `tools/live_tests/test_v0122_feedback_quickwins_live.py`（Creo 12.4.0.0，合并最新 `origin/main`（`v0.125.1`，提交 `1ccacd50`）后实机复跑通过，`stamp=98346858`） | 5 组实机场景全部通过（含眼镜全图剩余 4 GAP 精确断言、T1 扫掠面积、T2 三种镜像体积、T4 预检拦截、草图刀自由曲面裁剪与 T6 新回执字段），全部 `saved_file_reloaded_and_verified=true`；另探针验证 `kind='quilt'` 镜像加厚体积 `3460.660193 mm³` 对源侧 `3460.66034 mm³` | 通过 |
 | `tools/crosscad_parity_check.py --conformance-dir <CrossCAD-IR v1.1.2>` | `builtin=9`, `conformance=27`, `total=36`, `discrepancy_count=0` | 通过 |
 | `crosscad-ir` conformance `run_conformance(level='L1'/'L2', cad='creo')` | L1：`total=27, passed=9, failed=0, skipped=18`；L2：`total=27, passed=7, failed=0, skipped=20` | 通过 |
 | `tests/unit/test_release_integrity.py` 等 106 项定向合并回归 | 106 项全部通过（含 55 项发布完整性/打包门禁测试） | 通过 |
