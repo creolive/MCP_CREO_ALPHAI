@@ -6,15 +6,24 @@
 
 ### v0.127.0 发布后核对
 
-发布后执行，当前未验证（候选预填，待隔离工作树打包、打标签并上传四附件后回填 Release ID、时间与远端 API 校验结果）。
+已验证（GitHub Release `499458324`，非草稿、非 Pre-release，创建于 `2026-12-27T11:06:11Z` / 北京时间 `2026-12-27T19:06:11+08:00`，发布于 `2026-12-27T11:06:27Z` / 北京时间 `2026-12-27T19:06:27+08:00`）。附注标签 `v0.127.0` 标签对象为 `94aae1789bf911e0157f26a92ecda93eeb334148`，解引用目标提交 `5e16f90f2e09f00e15b135049d70932dd21abc3a`，与本次回填前远端 `refs/heads/main` 一致。2026-12-27 运行 `tools/check_release_assets.py --tag v0.127.0`，退出码 0，输出 `v0.127.0: four assets downloaded and verified; both sidecars match; release body self-proof verified`。
 
-- Release 模板：https://github.com/wudahua/MCP_CREO_MechDog/releases/tag/v0.127.0
-- 计划附件（四件）：
-  - `MCP_CREO_MechDog-0.127.0-source.zip`（SHA256 记在同名 sidecar `MCP_CREO_MechDog-0.127.0-source.zip.sha256` 中，包内不记录自身摘要）
-  - `MCP_CREO_MechDog-0.127.0-source.zip.sha256`
-  - `MCP_CREO_MechDog-0.127.0-seed-library.zip`（确定性 SHA256 `21f53c250aae00bdb163abb65d5775c5f26f890a09c0faa7262d39a061729b5f`）
-  - `MCP_CREO_MechDog-0.127.0-seed-library.zip.sha256`
-- 预检范围：Stage 1 升锁 `crosscad-ir@v1.2.0` 与 Profile `1.2.0` 冻结收口（47/47 对拍、L1 16/16、L2 14/14）；Creo 10 实机 **7/7** 目标 `PASS_CORE_STRICT`（BR-03 `N1~N4`、`surface_cut_var_fillet.json` 与 2 套 `catia -> creo` 交接包，全部 6/6 全非空指标、`verify_mode="final_reload"`）；服务声明保持 `"L2"`。
+- Release: https://github.com/wudahua/MCP_CREO_MechDog/releases/tag/v0.127.0
+
+| 附件 | 字节数 | 远端 API SHA256 |
+| --- | ---: | --- |
+| `MCP_CREO_MechDog-0.127.0-source.zip` | 6,731,375 | `f862d57ecfe60656961e91e69def628c32d928039b3ccbdc5a2c7d36fca5e77e` |
+| `MCP_CREO_MechDog-0.127.0-source.zip.sha256` | 102 | `6fce09a5045d8bd6c41020e74da80970ac86d7fcbeaf89c2d26bd6c03f0298eb` |
+| `MCP_CREO_MechDog-0.127.0-seed-library.zip` | 672,554 | `21f53c250aae00bdb163abb65d5775c5f26f890a09c0faa7262d39a061729b5f` |
+| `MCP_CREO_MechDog-0.127.0-seed-library.zip.sha256` | 108 | `e44f83be865f26586f464c03d68b40abe140de856fd7c8d504ce2d68a309c562` |
+
+远端 API digest 与本地实算、两个 sidecar 文本内容三方一致；源码包 sidecar 记录 `f862d57ecfe60656961e91e69def628c32d928039b3ccbdc5a2c7d36fca5e77e`（对应 `MCP_CREO_MechDog-0.127.0-source.zip`），种子包 sidecar 记录 `21f53c250aae00bdb163abb65d5775c5f26f890a09c0faa7262d39a061729b5f`（对应 `MCP_CREO_MechDog-0.127.0-seed-library.zip`）。Release 正文只含两个 ZIP 的 64 位 SHA256 并声明摘要记在各自同名 sidecar 文件中，body 自证通过。
+
+发布提交 `5e16f90f2e09f00e15b135049d70932dd21abc3a` 在干净 LF 隔离工作树（独立 `.venv`，远程拉装 `crosscad-ir@v1.2.0`，`dirty=false`）绑定 `tools/dev_check.py --skip-unit`（`lint_findings=0`、`unformatted_files=0`、3 项离线验收全通过）与 `tools/test_unit.py` 全量单测报告（`run_id=89643af0b2c84d2c8c51d0df773b474b`，源码指纹 `bb908da744f0c2f4592ca65c47d7e0283013dc550f2e832ccd7562875058c15f`，`source_file_count=1063`）：全量单元测试通过（`tests_run=6326`，`failures=0`，`errors=0`，`skipped=22`，耗时 `441.437s`）。`tools/package.py` 的 `CLEAN_TREE_SMOKE_MODULES` 5 套件解压冒烟通过（1,457 文件）。
+
+Stage 1 升锁 `crosscad-ir@v1.2.0` 与 Profile `1.2.0` 冻结收口零 C++ 改动；合入的 `codex/feat-257-reload-evidence` 含 `native/ir_source_assembly.cpp` 1 行装配 `inertia` 导出并已重编 `creo_worker.exe`（`native/third_party`、回调 DLL 与注册路径未变）。Creo 10.0.0.0 实机 **7/7** 目标 `PASS_CORE_STRICT`（BR-03 `N1~N4`、`surface_cut_var_fillet.json` 与 2 套 `catia -> creo` 原生交接包，全部 6/6 全非空指标、`verify_mode="final_reload"`），CrossCAD-IR 38 夹具对拍 47/47 零差异、L1 16/16 与 L2 14/14 通过；服务声明保持 `"L2"`。
+
+本段在 `main` 上回填；冻结源码包内的同版本段保持打包时点快照，不回改，已发布 Tag 与四附件不重传、不移动。
 
 ## v0.126.0
 

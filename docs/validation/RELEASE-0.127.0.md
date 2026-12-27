@@ -3,7 +3,7 @@
 - **版本**：`0.127.0`（MINOR）- 上一版本：`0.126.0`（Tag `v0.126.0`，Commit `b96d3d9ad5e7bbcaa707c1dedef2e6749cc4f6e2`）
 - **发布日期**：2026-12-27
 - **GitHub Release**：https://github.com/wudahua/MCP_CREO_MechDog/releases/tag/v0.127.0
-- **远端核对状态**：发布后执行，当前未验证（远端四附件验证与 Release ID / 发布时间将在发布后回填至 [POSTCHECK](../development/RELEASE-POSTCHECK-2026-11-07.md) 的 `### v0.127.0 发布后核对` 与 `docs/releases/0.127.0.json`）。
+- **远端核对状态**：已验证（2026-12-27 运行 `tools/check_release_assets.py --tag v0.127.0` 退出码 0，输出 `v0.127.0: four assets downloaded and verified; both sidecars match; release body self-proof verified`；Release `499458324`，发布提交 `5e16f90f2e09f00e15b135049d70932dd21abc3a`，详情见 [POSTCHECK](../development/RELEASE-POSTCHECK-2026-11-07.md) 的 `### v0.127.0 发布后核对`）。
 - **原生构建**：Stage 1（`crosscad-ir@v1.2.0` 升锁与 Profile `1.2.0` 收口）零 C++ 改动；合入的 `codex/feat-257-reload-evidence` 含 `native/ir_source_assembly.cpp` 1 行装配 `inertia` 导出，已通过 `bridge.py build` 确认 `creo_worker.exe` 为最新构建。
 - **服务声明**：`creo_server_info.crosscad` = `{"package_version": "1.2.0", "profiles_supported": ["1.2", "1.1", "1.0"], "export_default": "1.0", "extensions_namespace": "creo", "conformance_level": "L2"}`（严格保持 `"L2"`）。
 
@@ -56,5 +56,7 @@
 
 ## 门禁绑定与未测范围
 
-- 全量单元测试与打包冒烟将在干净 LF 隔离 worktree（`main` 合入提交、独立 `.venv` 安装 `requirements-dev.txt`）上执行并通过 `tools/package.py` 绑定；具体 `run_id`、源码指纹及远端校验结果见发布后回填。
+- 全量单元测试通过：干净 LF 隔离工作树（提交 `5e16f90f2e09f00e15b135049d70932dd21abc3a`，`dirty=false`）绑定 `tools/dev_check.py --skip-unit`（`lint_findings=0`，`unformatted_files=0`，3 项离线验收通过）与 `tools/test_unit.py`（`run_id=89643af0b2c84d2c8c51d0df773b474b`，源码指纹 `bb908da744f0c2f4592ca65c47d7e0283013dc550f2e832ccd7562875058c15f`，`source_file_count=1063`，`tests_run=6326`，`failures=0`，`errors=0`，`skipped=22`，耗时 `441.437s`）。
+- 打包与解压冒烟：`tools/package.py` 通过 5 套件 `CLEAN_TREE_SMOKE_MODULES` 解压冒烟（1,457 文件）。
+- 远端发布后核对：GitHub Release `499458324`（非草稿、非预发布，创建 `2026-12-27T11:06:11Z` / 发布 `2026-12-27T11:06:27Z`），附注 tag `v0.127.0` 对象 `94aae1789bf911e0157f26a92ecda93eeb334148` 指向 `5e16f90f2e09f00e15b135049d70932dd21abc3a`；源码包 SHA256 `f862d57ecfe60656961e91e69def628c32d928039b3ccbdc5a2c7d36fca5e77e`、种子包 SHA256 `21f53c250aae00bdb163abb65d5775c5f26f890a09c0faa7262d39a061729b5f`，四附件远端核对退出码 0，`docs/releases/0.127.0.json` 已回填为 `verified`。
 - 未测范围：未重跑全量 56 场景公开 MCP 黑盒、Creo 9 / 12.4 跨版本实机对照与 SW 2026 消费端实机腿；`FEAT-257` 独立机器 B / SW 消费端跨端复核仍开放。

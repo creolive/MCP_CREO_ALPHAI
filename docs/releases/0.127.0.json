@@ -4,7 +4,7 @@
   "previous_version": "0.126.0",
   "previous_release_tag": "v0.126.0",
   "previous_release_commit": "b96d3d9ad5e7bbcaa707c1dedef2e6749cc4f6e2",
-  "remote_verification": "pending",
+  "remote_verification": "verified",
   "delivery_ids": [
     "DEV-144",
     "BUG-379",
