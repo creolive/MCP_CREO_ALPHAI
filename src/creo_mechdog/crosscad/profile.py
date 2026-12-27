@@ -234,9 +234,6 @@ def _merge_crosscad_ir_contract_checks(
     covered_nodes: set[str] = {
         p for item in (*errors, *gaps) if (p := _node_path_prefix(str(item.get("path") or "")))
     }
-    has_creo_120_preview = isinstance(nodes, list) and any(
-        isinstance(n, dict) and n.get("type") in NEW_PROFILE_120 for n in nodes
-    )
     compat_by_id = {
         item.get("node_id"): item for item in compatibility if isinstance(item.get("node_id"), str)
     }
@@ -306,19 +303,6 @@ def _merge_crosscad_ir_contract_checks(
                 continue
             if "'near' is a required property" in msg and _is_creo_circle_anchor(
                 _resolve_json_path(graph, path)
-            ):
-                continue
-
-        if schema_version == PROFILE_120_SCHEMA and has_creo_120_preview:
-            # Pre-03: until CrossCAD-IR@v1.2.0 finalizes whether surface_cut / var_fillet
-            # enter profile-1.2.0.json, exempt only those two Creo preview node types while
-            # enforcing all other Profile 1.2 rules (extrude_direction_basis, extensions, etc.).
-            target_node = _resolve_json_path(graph, node_prefix) if node_prefix else None
-            if (
-                isinstance(target_node, dict)
-                and target_node.get("type") in NEW_PROFILE_120
-                and code
-                in ("UNKNOWN_NODE_TYPE", "CROSSCAD_PROFILE_INVALID", "SCHEMA_VALIDATION_ERROR")
             ):
                 continue
 
@@ -1745,8 +1729,8 @@ def validate_profile(
                 code="GAP_EXT_PRECONDITION_FAILED",
                 node_id=nid_key,
                 path=npath,
-                message=f"{ntype} requires Profile 1.1.0 or 1.2.0.",
-                hint="Opt into crosscad-ir/1.1 or crosscad-ir/1.2 (profile_version=1.2.0).",
+                message=f"{ntype} requires Profile 1.2.0.",
+                hint="Opt into crosscad-ir/1.2 (profile_version=1.2.0).",
             )
 
         if ntype in ADJACENT_SKETCH_CONSUMERS:
@@ -2748,34 +2732,63 @@ def validate_profile(
                 node_id=nid_key,
                 errors=errors,
             )
-            if "flip_side" in node and not isinstance(node["flip_side"], bool):
-                _issue(
-                    errors,
-                    code="INVALID_FIELD_TYPE",
-                    node_id=nid_key,
-                    path=f"{npath}.flip_side",
-                    message="surface_cut.flip_side must be a boolean.",
-                )
+            for bad_dir in ("flip_side", "flip"):
+                if bad_dir in node:
+                    _issue(
+                        errors,
+                        code="CROSSCAD_PROFILE_INVALID",
+                        node_id=nid_key,
+                        path=f"{npath}.{bad_dir}",
+                        message=(
+                            f"surface_cut forbids '{bad_dir}' in Layer 1; use canonical side "
+                            "('positive'|'negative') or run crosscad-ir normalize first."
+                        ),
+                    )
             side = node.get("side")
-            if side is not None and side not in ("positive", "negative", "flip", "side1", "side2"):
+            if side is not None and side not in ("positive", "negative"):
                 _issue(
                     errors,
                     code="INVALID_ENUM",
                     node_id=nid_key,
                     path=f"{npath}.side",
-                    message="surface_cut.side must be positive, negative, flip, side1, or side2.",
+                    message=(f"surface_cut.side must be 'positive' or 'negative' (got {side!r})."),
                 )
 
         elif ntype == "var_fillet":
-            raw_pts = node.get("control_points") or node.get("radii")
-            if raw_pts is not None:
+            if "radii" in node:
+                _issue(
+                    errors,
+                    code="CROSSCAD_PROFILE_INVALID",
+                    node_id=nid_key,
+                    path=f"{npath}.radii",
+                    message=(
+                        "var_fillet forbids 'radii' in Layer 1 (conflicts with SW Layer 0 float[]); "
+                        "use 'control_points' or 'start_radius'+'end_radius', "
+                        "or run crosscad-ir normalize first."
+                    ),
+                )
+            has_cp = "control_points" in node
+            has_ends = ("start_radius" in node) or ("end_radius" in node)
+            if has_cp and has_ends:
+                _issue(
+                    errors,
+                    code="CROSSCAD_PROFILE_INVALID",
+                    node_id=nid_key,
+                    path=npath,
+                    message=(
+                        "var_fillet forbids mixing 'control_points' with "
+                        "'start_radius'/'end_radius'; pick exactly one form."
+                    ),
+                )
+            elif has_cp:
+                raw_pts = node.get("control_points")
                 if not isinstance(raw_pts, list) or len(raw_pts) < 2:
                     _issue(
                         errors,
                         code="INVALID_FIELD_VALUE",
                         node_id=nid_key,
                         path=f"{npath}.control_points",
-                        message="var_fillet control_points/radii must contain at least 2 entries.",
+                        message="var_fillet control_points must contain at least 2 entries.",
                     )
                 else:
                     for idx, pt in enumerate(raw_pts):
@@ -2817,42 +2830,54 @@ def validate_profile(
                                 path=f"{npath}.control_points[{idx}].point",
                                 message="var_fillet point must be a finite 3D vector in meters.",
                             )
-            elif not (
-                is_positive_number(node.get("start_radius"))
-                and is_positive_number(node.get("end_radius"))
-            ):
+            elif has_ends:
+                if not (
+                    is_positive_number(node.get("start_radius"))
+                    and is_positive_number(node.get("end_radius"))
+                ):
+                    _issue(
+                        errors,
+                        code="INVALID_FIELD_VALUE",
+                        node_id=nid_key,
+                        path=npath,
+                        message=(
+                            "var_fillet requires both positive finite start_radius and "
+                            "end_radius (meters)."
+                        ),
+                    )
+            elif "radii" not in node:
                 _issue(
                     errors,
-                    code="MISSING_REQUIRED_FIELD",
+                    code="CROSSCAD_PROFILE_INVALID",
                     node_id=nid_key,
                     path=npath,
                     message=(
-                        "var_fillet requires control_points/radii (>=2 entries) or positive "
+                        "var_fillet requires control_points (>=2 entries) or positive "
                         "start_radius + end_radius (meters)."
                     ),
                 )
-            if isinstance(node.get("edges"), list):
-                for ei, edge in enumerate(node["edges"]):
+            edges_val = node.get("edges")
+            if not isinstance(edges_val, list) or len(edges_val) == 0:
+                _issue(
+                    errors,
+                    code="CROSSCAD_PROFILE_INVALID",
+                    node_id=nid_key,
+                    path=f"{npath}.edges",
+                    message="var_fillet requires a non-empty 'edges' geometric anchor array.",
+                )
+            else:
+                for ei, edge in enumerate(edges_val):
+                    if isinstance(edge, dict) and "edge_index" in edge:
+                        _issue(
+                            errors,
+                            code="TOPOLOGY_INDEX_IN_EXCHANGE",
+                            node_id=nid_key,
+                            path=f"{npath}.edges[{ei}].edge_index",
+                            message="Layer 1 exchange graph forbids topology selector 'edge_index'.",
+                        )
                     _check_anchor(
                         edge,
                         path=f"{npath}.edges[{ei}]",
-                        node_id=nid_key,
-                        errors=errors,
-                        gaps=gaps,
-                    )
-            cond = node.get("edge_conditions")
-            if isinstance(cond, dict):
-                _check_anchor(
-                    cond,
-                    path=f"{npath}.edge_conditions",
-                    node_id=nid_key,
-                    errors=errors,
-                    gaps=gaps,
-                )
-                if isinstance(cond.get("face"), dict):
-                    _check_anchor(
-                        cond["face"],
-                        path=f"{npath}.edge_conditions.face",
                         node_id=nid_key,
                         errors=errors,
                         gaps=gaps,

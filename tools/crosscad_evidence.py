@@ -29,6 +29,11 @@ FIXTURES = {
     "0f09ce52a1fd91b5dcea6ce70062202caad574a3c113f17b322f66bd0de53181": "F4",
     "3ea726265d5ef031e2d25da4c1c52da8cc202f039cff5da237cea724fbb1f031": "F5",
     "45afde55e8e0bcc405055f16363cee4995cffa3038d1d0296c2c1c9d54614f93": "F6",
+    "c93229d30cc4d347b432ed9fd4c5dece17992a1b88f01adf2dc8dd3ec3451b63": "N1",
+    "5f9968275b1df2939fc5870736306ee402c1b9aa0ccdba38f2a4d4db9d0ce668": "N2",
+    "960ca1b5454ef19b4f8e77227dae5bc66c1724bf4d0d84a7ca5a8cf7629e50d0": "N3",
+    "ca79a2f910c5fa5f7371a322f96e6ea681243ceec95652527588831a0adddf0c": "N4",
+    "0d5144147336695ec01d667daba06ad6010a52f8849a7643a0c9b1ec3baccded": "surface_cut_var_fillet",
 }
 
 
@@ -64,6 +69,85 @@ def analytic_baseline(digest):
         box(60, 40, 20, 10, 0, z)
         lo, hi = [-20, -20, z - 10], [40, 20, z + 10]
         area = 8800
+    elif case in ("N1", "N2", "N3", "N4"):
+        cy = -5 if case == "N4" else 5
+        cz = 10 if case == "N2" else -10
+        box(60, 40, 20, 10, cy, cz)
+        lo, hi = [-20, cy - 20, cz - 10], [40, cy + 20, cz + 10]
+        area = 8800
+    elif case == "surface_cut_var_fillet":
+        # 80x60x15 box minus linear-variation fillet r(z)=1+z/15 along (40,30,z).
+        box(80, 60, 15, 0, 0, 7.5)
+        pi = math.pi
+        offset = 4 / pi
+        n = 300
+        hz = 15.0 / n
+        sv = sx = sy = sz = sxx = syy = szz = sxy = sxz = syz = 0.0
+        for i in range(n + 1):
+            w = hz / 3.0 * (1 if i in (0, n) else (4 if i % 2 else 2))
+            z = i * hz
+            r = 1.0 + z / 15.0
+            r2 = r * r
+            var_q = (9.0 / 4.0 - offset**2) * (r / 3.0) ** 2
+            cov_q = (9.0 / (2.0 * pi) - offset**2) * (r / 3.0) ** 2
+            # Subtract r x r corner square at (40 - r/2, 30 - r/2), add quarter disk.
+            for a_z, cx, cy, vx, vy, cov in (
+                (-r2, 40.0 - r / 2.0, 30.0 - r / 2.0, r2 / 12.0, r2 / 12.0, 0.0),
+                (
+                    pi * r2 / 4.0,
+                    40.0 - r + r * offset / 3.0,
+                    30.0 - r + r * offset / 3.0,
+                    var_q,
+                    var_q,
+                    cov_q,
+                ),
+            ):
+                dv = w * a_z
+                sv += dv
+                sx += dv * cx
+                sy += dv * cy
+                sz += dv * z
+                sxx += dv * (vx + cx * cx)
+                syy += dv * (vy + cy * cy)
+                szz += dv * (z * z)
+                sxy += dv * (cov + cx * cy)
+                sxz += dv * (cx * z)
+                syz += dv * (cy * z)
+        v_box, cx_b, cy_b, cz_b, vx_b, vy_b, vz_b, _ = parts[0]
+        volume = v_box + sv
+        cg = [
+            (v_box * cx_b + sx) / volume,
+            (v_box * cy_b + sy) / volume,
+            (v_box * cz_b + sz) / volume,
+        ]
+        xx = v_box * (vx_b + cx_b * cx_b) + sxx - volume * cg[0] * cg[0]
+        yy = v_box * (vy_b + cy_b * cy_b) + syy - volume * cg[1] * cg[1]
+        zz = v_box * (vz_b + cz_b * cz_b) + szz - volume * cg[2] * cg[2]
+        xy = v_box * (cx_b * cy_b) + sxy - volume * cg[0] * cg[1]
+        xz = v_box * (cx_b * cz_b) + sxz - volume * cg[0] * cg[2]
+        yz = v_box * (cy_b * cz_b) + syz - volume * cg[1] * cg[2]
+        area = (
+            2 * 4800
+            + 15 * 280
+            - (1.0 - pi / 4.0) * (1.0**2 + 2.0**2)
+            - 2.0 * 15.0 * 1.5
+            + (pi / 2.0) * 15.0 * 1.5 * math.hypot(1.0, 1.0 / 15.0)
+        )
+        lo, hi = [-40, -30, 0], [40, 30, 15]
+        return dict(
+            volume_m3=volume * 1e-9,
+            surface_area_m2=area * 1e-6,
+            tight_bbox_m={"min": [x / 1000 for x in lo], "max": [x / 1000 for x in hi]},
+            center_of_mass_m=[x / 1000 for x in cg],
+            inertia_com_kg_m2=tensor(
+                (yy + zz) * 1e-12,
+                (xx + zz) * 1e-12,
+                (xx + yy) * 1e-12,
+                -xy * 1e-12,
+                -xz * 1e-12,
+                -yz * 1e-12,
+            ),
+        )
     elif case in ("F5", "F6"):
         # ADR-003: F6's reversed pad lies entirely inside the base.
         box(80, 60, 20, 0, 0, 0)

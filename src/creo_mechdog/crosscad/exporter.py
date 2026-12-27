@@ -31,10 +31,8 @@ from creo_mechdog.crosscad.baseline import (
 )
 from creo_mechdog.crosscad.profile import (
     ALLOWED_SCHEMA_VERSIONS,
-    NEW_PROFILE_120,
     PROFILE_120_SCHEMA,
     _is_creo_circle_anchor,
-    _node_path_prefix,
     _resolve_json_path,
     _select_crosscad_ir_profile,
     default_profile_version,
@@ -106,19 +104,10 @@ def _self_check_exported_graph(graph: dict[str, Any], gaps: list[dict[str, Any]]
         code = str(err.get("code") or "")
         path = str(err.get("path") or "$")
         msg = str(err.get("message") or "")
-        node_prefix = _node_path_prefix(path)
-        target_node = _resolve_json_path(graph, node_prefix) if node_prefix else None
         if (
             code in ("CROSSCAD_PROFILE_INVALID", "SCHEMA_VALIDATION_ERROR")
             and "'near' is a required property" in msg
             and _is_creo_circle_anchor(_resolve_json_path(graph, path))
-        ):
-            continue
-        if (
-            sv == PROFILE_120_SCHEMA
-            and isinstance(target_node, dict)
-            and target_node.get("type") in NEW_PROFILE_120
-            and code in ("UNKNOWN_NODE_TYPE", "CROSSCAD_PROFILE_INVALID", "SCHEMA_VALIDATION_ERROR")
         ):
             continue
         gaps.append(

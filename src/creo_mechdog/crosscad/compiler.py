@@ -3588,8 +3588,23 @@ def _compile_node(
 
     elif ntype == "surface_cut":
         side_raw = node.get("side")
-        flip = node.get("flip_side") is True
-        side = "negative" if (flip or side_raw in ("negative", "flip", "side2")) else "positive"
+        if "flip_side" in node or "flip" in node or side_raw not in (None, "positive", "negative"):
+            raise CrossCADCompilationError(
+                "CROSSCAD_PROFILE_INVALID",
+                "surface_cut accepts only side in {'positive', 'negative'} in Layer 1; "
+                "run crosscad-ir normalize first for legacy flip_side/flip aliases.",
+                errors=[
+                    {
+                        "code": "CROSSCAD_PROFILE_INVALID",
+                        "node_id": node_id,
+                        "path": f"surface_cut:{node_id}",
+                        "message": f"Invalid surface_cut direction fields (side={side_raw!r}).",
+                    }
+                ],
+                gaps=gaps,
+                warnings=[],
+            )
+        side = "negative" if side_raw == "negative" else "positive"
         ops.append(
             {
                 "op": "solidify",
@@ -3607,7 +3622,7 @@ def _compile_node(
         refs = _compile_edge_refs(node, node_id=node_id, node_type=ntype, gaps=gaps)
         if not refs:
             return ops, op_nodes, produced
-        raw_pts = node.get("control_points") or node.get("radii")
+        raw_pts = node.get("control_points")
         var_radii: list[dict[str, Any]] = []
         if isinstance(raw_pts, list) and len(raw_pts) >= 2:
             for pt in raw_pts:

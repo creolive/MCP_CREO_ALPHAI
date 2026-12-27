@@ -7,9 +7,17 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from crosscad_ir.baseline import compare
 from crosscad_ir.evidence import verify_file
 
-from tools.crosscad_evidence import FIXTURES, evidence_source, generate, main, measure
+from tools.crosscad_evidence import (
+    FIXTURES,
+    analytic_baseline,
+    evidence_source,
+    generate,
+    main,
+    measure,
+)
 
 
 class EvidenceTest(unittest.TestCase):
@@ -157,6 +165,38 @@ class EvidenceTest(unittest.TestCase):
         self.job["result"]["verify_mode"] = "memory"
         with self.assertRaises(ValueError):
             self.run_case(approximated=True)
+
+    def test_br03_n1_to_n4_and_surface_cut_var_fillet_baselines(self):
+        expected_cases = {
+            "N1": ([0.01, 0.005, -0.01], [-0.02, -0.015, -0.02], [0.04, 0.025, 0.0]),
+            "N2": ([0.01, 0.005, 0.01], [-0.02, -0.015, 0.0], [0.04, 0.025, 0.02]),
+            "N3": ([0.01, 0.005, -0.01], [-0.02, -0.015, -0.02], [0.04, 0.025, 0.0]),
+            "N4": ([0.01, -0.005, -0.01], [-0.02, -0.025, -0.02], [0.04, 0.015, 0.0]),
+        }
+        by_name = {name: digest for digest, name in FIXTURES.items()}
+        for name, (cg, bmin, bmax) in expected_cases.items():
+            with self.subTest(case=name):
+                digest = by_name[name]
+                self.assertEqual(evidence_source(digest), "hand_authored")
+                base = analytic_baseline(digest)
+                self.assertAlmostEqual(base["volume_m3"], 4.8e-5, places=12)
+                self.assertAlmostEqual(base["surface_area_m2"], 8.8e-3, places=12)
+                self.assertEqual(base["center_of_mass_m"], cg)
+                self.assertEqual(base["tight_bbox_m"], {"min": bmin, "max": bmax})
+        sc_digest = by_name["surface_cut_var_fillet"]
+        self.assertEqual(evidence_source(sc_digest), "hand_authored")
+        sc_base = analytic_baseline(sc_digest)
+        catia_ref = {
+            "volume_m3": 7.19923008e-05,
+            "surface_area_m2": 0.01378928,
+            "center_of_mass_m": [-4.2e-06, -3.2e-06, 0.0074998],
+            "tight_bbox_m": {"min": [-0.04, -0.03, 0.0], "max": [0.04, 0.03, 0.015]},
+        }
+        comp = compare(sc_base, catia_ref)
+        self.assertEqual(comp["verdict"], "PASS_CORE_STRICT", comp)
+        self.assertLess(comp["metrics"]["volume_rel"], 1e-5)
+        self.assertLess(comp["metrics"]["surface_area_rel"], 1e-5)
+        self.assertLess(comp["metrics"]["cg_dist_m"], 1e-6)
 
     def test_tensor_and_revision(self):
         mp = dict(

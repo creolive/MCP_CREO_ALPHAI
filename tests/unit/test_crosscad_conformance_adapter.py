@@ -1,4 +1,4 @@
-"""Unit tests for CrossCAD-IR v1.1.2 contract integration and conformance adapter (CR-02/CR-06)."""
+"""Unit tests for CrossCAD-IR v1.2.0 contract integration and conformance adapter (CR-02/CR-06)."""
 
 from __future__ import annotations
 
@@ -72,8 +72,8 @@ def _surface_revolve_gap_graph() -> dict:
 
 
 class CrossCadIrContractAndConformanceTests(unittest.TestCase):
-    def test_contract_version_is_pinned_v1_1_2(self) -> None:
-        self.assertEqual(crosscad_ir_contract_version(), "1.1.2")
+    def test_contract_version_is_pinned_v1_2_0(self) -> None:
+        self.assertEqual(crosscad_ir_contract_version(), "1.2.0")
 
     def test_validate_profile_delegates_topology_index_rejection_to_crosscad_ir(self) -> None:
         graph = _valid_extrude_graph()
@@ -106,7 +106,7 @@ class CrossCadIrContractAndConformanceTests(unittest.TestCase):
             self.assertTrue(res["accepted"])
             self.assertFalse(res["compiled"])
             self.assertEqual(res["codes"], [])
-            self.assertEqual(res["crosscad_ir"], "1.1.2")
+            self.assertEqual(res["crosscad_ir"], "1.2.0")
 
     def test_conformance_adapter_l2_compiles_valid_graph(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
