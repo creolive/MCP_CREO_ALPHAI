@@ -537,7 +537,20 @@ class TestStage3BStrictVerification(unittest.TestCase):
     def test_local_checks_counterexamples_and_verdict_precedence(self) -> None:
         doc = _plate_analysis_doc(holes=[(15.0, 0.0, 8.0)])
         ok = _matching_plate_meas(doc, saved_reloaded=True)
-        v_ok = verify_analysis_baseline(doc, ok)
+        self.assertEqual(verify_analysis_baseline(doc, ok)["status"], "built_unverified")
+        identity = dict(job_id="j", model_id="m", revision=1, status="succeeded")
+        for change in (
+            {"revision": None},
+            {"status": None},
+            {"payload_sha256": "stale"},
+            {"saved_file_reloaded_and_verified": "false"},
+            {"result": {"saved_file_reloaded_and_verified": False}},
+        ):
+            self.assertEqual(
+                verify_analysis_baseline(doc, {**ok, **identity, **change})["status"],
+                "built_unverified",
+            )
+        v_ok = verify_analysis_baseline(doc, {**ok, **identity})
         self.assertEqual(v_ok["status"], "geometry_verified", v_ok)
         self.assertTrue(v_ok["local_checks"]["all_required_passed"])
 
@@ -552,7 +565,7 @@ class TestStage3BStrictVerification(unittest.TestCase):
         self.assertTrue(v_flip["failed_checks"])
 
         # Counter-example 2: global pass + missing surfaces for required local hole check -> built_unverified
-        no_surf = _matching_plate_meas(doc, saved_reloaded=True)
+        no_surf = {**_matching_plate_meas(doc, saved_reloaded=True), **identity}
         no_surf["inspection"].pop("surfaces")
         v_miss = verify_analysis_baseline(doc, no_surf)
         self.assertEqual(v_miss["status"], "built_unverified")
@@ -565,6 +578,17 @@ class TestStage3BStrictVerification(unittest.TestCase):
         v_strip = verify_analysis_baseline(stripped, no_surf)
         self.assertEqual(v_strip["status"], "built_unverified")
         self.assertEqual(v_strip["reason"], "LOCAL_CHECK_EVIDENCE_MISSING")
+
+        partial = copy.deepcopy(doc)
+        partial["payload"]["documents"]["plate_v2"]["checks"] = [
+            x
+            for x in partial["payload"]["documents"]["plate_v2"]["checks"]
+            if x["kind"] != "hole_cylinder"
+        ]
+        self.assertEqual(
+            verify_analysis_baseline(_rehash(partial), no_surf)["reason"],
+            "LOCAL_CHECK_EVIDENCE_MISSING",
+        )
 
         # Counter-example 4: missing saved_file_reloaded_and_verified -> built_unverified
         no_reload = _matching_plate_meas(doc, saved_reloaded=None)
@@ -604,6 +628,10 @@ class TestStage3BStrictVerification(unittest.TestCase):
         self.assertTrue(validate_creo_analysis_doc(sdoc)["ok"])
         area_mm2 = 2.0 * math.pi * 10.0 * 30.0
         good_meas = {
+            "job_id": "j",
+            "status": "succeeded",
+            "revision": 1,
+            "model_id": "m",
             "saved_file_reloaded_and_verified": True,
             "mass_properties": {"surface_area_mm2": area_mm2},
             "inspection": {
@@ -707,7 +735,15 @@ class TestStage3BStrictVerification(unittest.TestCase):
         self.assertEqual(bl.get("baseline_source"), "source_inspection_quilts")
 
         ok_res = verify_analysis_baseline(
-            doc, {"saved_file_reloaded_and_verified": True, "inspection": src_insp_open}
+            doc,
+            {
+                "status": "succeeded",
+                "job_id": "j",
+                "model_id": "m",
+                "revision": 1,
+                "saved_file_reloaded_and_verified": True,
+                "inspection": src_insp_open,
+            },
         )
         self.assertEqual(ok_res["status"], "geometry_verified", ok_res)
         self.assertEqual(ok_res["metrics_summary"]["volume"], "NOT_APPLICABLE")
@@ -1047,6 +1083,152 @@ class TestStage4CRecursiveAssemblyAndResume(unittest.TestCase):
         )
         self.assertEqual(len(col_doc["payload"]["documents"]), 3)
 
+    def test_single_file_child_without_geometry_blocks_parent(self):
+        from creo_mechdog.crosscad import run_analysis_file
+
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "analysis.json"
+            path.write_text(json.dumps(_make_3level_asm_doc()), encoding="utf8")
+            checkpoint = Path(td) / "state.json"
+            calls = []
+
+            def submit(step, _entry):
+                calls.append(step["doc_key"])
+                return {
+                    "status": "succeeded",
+                    "job_id": "j",
+                    "model_id": "a" * 32,
+                    "revision": 1,
+                    "result": {"saved_file_reloaded_and_verified": True},
+                }
+
+            def build():
+                return run_analysis_file(
+                    path,
+                    checkpoint_path=checkpoint,
+                    submit_part_fn=submit,
+                    submit_assembly_fn=lambda *_: self.fail(),
+                    poll_job_fn=lambda *_: self.fail(),
+                )
+
+            self.assertEqual(build()["error_code"], "CHILD_GEOMETRY_UNVERIFIED")
+            self.assertEqual(build()["error_code"], "RECONCILIATION_REQUIRED")
+            self.assertEqual(calls, ["base_part"])
+            previous = checkpoint.read_bytes()
+            result = run_analysis_file(path, checkpoint_path=checkpoint, reopened_receipts={})
+            self.assertEqual(result["status"], "built_unverified")
+            self.assertEqual(checkpoint.read_bytes(), previous)
+
+    def test_original_job_only_and_unknown_submission(self):
+        from creo_mechdog.crosscad.assembly_runner import run_analysis_file
+
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "analysis.json"
+            path.write_text(json.dumps(_make_3level_asm_doc()), encoding="utf8")
+            checkpoint = Path(td) / "state.json"
+            self.assertFalse(run_analysis_file(path)["native_called"])
+            calls = []
+
+            def submit(*_):
+                calls.append("write")
+                return {"job_id": "J1", "status": "running"}
+
+            def poll(jid):
+                self.assertEqual(jid, "J1")
+                calls.append("poll")
+                if calls.count("poll") == 4:
+                    raise TimeoutError
+                return {"job_id": jid, "status": "running"}
+
+            def run(fn=submit):
+                return run_analysis_file(
+                    path,
+                    checkpoint_path=checkpoint,
+                    submit_part_fn=fn,
+                    submit_assembly_fn=lambda *_: self.fail(),
+                    poll_job_fn=poll,
+                )
+
+            for _ in range(6):
+                self.assertEqual(run()["job_id"], "J1")
+            self.assertEqual(calls.count("write"), 1)
+            checkpoint.write_text("{", encoding="utf8")
+            self.assertEqual(run()["error_code"], "INVALID_CHECKPOINT")
+            checkpoint = Path(td) / "busy.json"
+            result = run(lambda *_: {"status": "busy", "isError": True, "blocking_job_id": "block"})
+            self.assertEqual(result["blocking_job_id"], "block")
+            self.assertEqual(
+                run(lambda *_: {"status": "running"})["error_code"], "JOB_IDENTITY_UNKNOWN"
+            )
+            self.assertEqual(run()["error_code"], "RECONCILIATION_REQUIRED")
+            self.assertEqual(calls.count("write"), 1)
+
+    def test_reopened_regions_and_sw_anchor_alias(self):
+        from creo_mechdog.crosscad.analysis_doc import evaluate_local_checks
+        from creo_mechdog.crosscad.regions import select_regions
+
+        def rect(x):
+            pts = [(x, -0.05), (x + 0.2, -0.05), (x + 0.2, 0.05), (x, 0.05)]
+            return [
+                dict(kind="line", x1=a, y1=b, x2=c, y2=d)
+                for (a, b), (c, d) in zip(pts, pts[1:] + pts[:1])
+            ]
+
+        frame = [[0, 0, 0], [1, 0, 0], [0, 1, 0]]
+        anchor = dict(
+            interior_point=[0.11, 0],
+            center=[0.2, 0, 0],
+            min_clearance=0.009,
+            excluded_regions=[dict(interior_point=[-0.2, 0])],
+        )
+        profile = rect(0.1) + rect(-0.3)
+        for p in (profile, profile[::-1]):
+            self.assertEqual(len(select_regions(p, [anchor], frame)), 4)
+        for wrong in (
+            dict(interior_point_3d=[-0.2, 0, 0]),
+            dict(unit="mm"),
+            dict(interior_point=[0.1, 0]),
+            dict(min_clearance=0.02),
+        ):
+            with self.assertRaises(ValueError):
+                select_regions(profile, [{**anchor, **wrong}], frame)
+        check = dict(
+            kind="region_selection",
+            check_id="x",
+            target_node_id="e",
+            anchors=[anchor],
+            expected=dict(
+                selected_region_count=1, excluded_region_count=1, selected_area_mm2=20000
+            ),
+        )
+        insp = dict(healthy=True, has_solid=True, target_model_id="m", target_revision=2)
+
+        def status():
+            return evaluate_local_checks([check], insp)["checks"][0]["status"]
+
+        self.assertEqual(status(), "MISSING_EVIDENCE")
+        rows = [
+            dict(selected=True, profile_m=rect(0.1)),
+            dict(selected=False, profile_m=rect(-0.3)),
+        ]
+        insp["reopened_sections"] = {
+            "e": dict(
+                source="reopened_feature_section",
+                model_id="m",
+                revision=2,
+                entity_ref="feature:17",
+                frame_mm=frame,
+                regions=rows,
+            )
+        }
+        self.assertEqual(status(), "MISSING_EVIDENCE")
+        check["area_tolerance_mm2"] = 0.001
+        self.assertEqual(status(), "PASS")
+        rows[0]["selected"], rows[1]["selected"] = False, True
+        self.assertEqual(status(), "FAIL")
+        rows.pop()
+        self.assertNotEqual(status(), "PASS")
+
     def test_checkpoint_resume_disconnect_and_revision_drift(self) -> None:
         doc = _make_3level_asm_doc()
         with tempfile.TemporaryDirectory() as td:
@@ -1065,7 +1247,12 @@ class TestStage4CRecursiveAssemblyAndResume(unittest.TestCase):
                 calls.append(f"submit:{dk}")
                 if dk == "pin_part" and fail_once["flag"]:
                     fail_once["flag"] = False
-                    return {"job_id": f"job_{dk}_fail", "status": "failed", "message": "boom"}
+                    return {
+                        "job_id": f"job_{dk}_fail",
+                        "status": "failed",
+                        "native_called": False,
+                        "message": "boom",
+                    }
                 return {
                     "job_id": f"job_{dk}",
                     "model_id": id_map[dk],
@@ -1123,6 +1310,7 @@ class TestStage4CRecursiveAssemblyAndResume(unittest.TestCase):
             r2 = run_staged_assembly_build(
                 doc,
                 ckpt,
+                verify_model_fn=lambda mid, rev: rev == 1,
                 submit_part_fn=submit_part,
                 submit_assembly_fn=submit_asm,
                 poll_job_fn=poll_job,
@@ -1142,6 +1330,7 @@ class TestStage4CRecursiveAssemblyAndResume(unittest.TestCase):
             r3 = run_staged_assembly_build(
                 doc,
                 ckpt,
+                verify_model_fn=lambda mid, rev: rev == 1,
                 submit_part_fn=submit_part,
                 submit_assembly_fn=submit_asm,
                 poll_job_fn=lambda jid: (
@@ -1195,6 +1384,9 @@ class TestStage4CRecursiveAssemblyAndResume(unittest.TestCase):
                     {
                         "feature_id": 1,
                         "model_name": built_reg[dk]["model_name"],
+                        "instance_id": n["id"],
+                        "model_id": built_reg[dk]["model_id"],
+                        "revision": 1,
                         "model_type": docs[dk]["kind"],
                         "transform": _col_rot_to_creo_4x4(r_col, t_mm),
                     }
@@ -1202,15 +1394,69 @@ class TestStage4CRecursiveAssemblyAndResume(unittest.TestCase):
             return {"components": comps}
 
         insp_map = {"top_asm": _make_insp("top_asm"), "sub_asm": _make_insp("sub_asm")}
-        ok_res = verify_reopened_assembly_instances(doc, insp_map, built_registry=built_reg)
+        ok_res = verify_reopened_assembly_instances(
+            doc, insp_map, built_registry=built_reg, saved_reloaded=True
+        )
         self.assertEqual(ok_res["status"], "geometry_verified", ok_res)
         self.assertEqual(ok_res["mates"], "not_requested")
         self.assertEqual(ok_res["instance_count_checked"], 9)
 
+        reordered = copy.deepcopy(insp_map)
+        reordered["top_asm"]["components"].reverse()
+        self.assertEqual(
+            verify_reopened_assembly_instances(
+                doc, reordered, built_registry=built_reg, saved_reloaded=True
+            )["status"],
+            "geometry_verified",
+        )
+        reordered["top_asm"]["components"][0].pop("revision")
+        self.assertEqual(
+            verify_reopened_assembly_instances(
+                doc, reordered, built_registry=built_reg, saved_reloaded=True
+            )["status"],
+            "built_unverified",
+        )
+
+        unkeyed = copy.deepcopy(insp_map)
+        for inspection in unkeyed.values():
+            inspection["components"].reverse()
+            for component in inspection["components"]:
+                component.pop("instance_id")
+        self.assertEqual(
+            verify_reopened_assembly_instances(
+                doc, unkeyed, built_registry=built_reg, saved_reloaded=True
+            )["status"],
+            "geometry_verified",
+        )
+
+        snapshot = copy.deepcopy(insp_map)
+        alias_reg = copy.deepcopy(built_reg)
+        item = snapshot["top_asm"]["components"][0]
+        node = next(n for n in docs["top_asm"]["ir"]["graph"]["nodes"] if n["type"] == "component")
+        dk = node["source"]["doc_key"]
+        alias_reg[dk]["reopened_instances"] = {
+            "top_asm/" + node["id"]: dict(
+                doc_key=dk,
+                feature_id=item["feature_id"],
+                model_id=item.pop("model_id"),
+                revision=item.pop("revision"),
+                snapshot_name="snapshot_1",
+            )
+        }
+        item["model_name"] = "snapshot_1"
+        self.assertEqual(
+            verify_reopened_assembly_instances(
+                doc, snapshot, built_registry=alias_reg, saved_reloaded=True
+            )["status"],
+            "geometry_verified",
+        )
+
         # Counter-example 1: shift 1 instance by +1 mm (same total volume!) -> MUST FAIL
         shifted = copy.deepcopy(insp_map)
         shifted["top_asm"]["components"][2]["transform"][3][0] += 1.0
-        bad_shift = verify_reopened_assembly_instances(doc, shifted, built_registry=built_reg)
+        bad_shift = verify_reopened_assembly_instances(
+            doc, shifted, built_registry=built_reg, saved_reloaded=True
+        )
         self.assertEqual(bad_shift["status"], "failed")
 
         # Counter-example 2: rotate 1 instance by 2 deg -> MUST FAIL
@@ -1219,13 +1465,17 @@ class TestStage4CRecursiveAssemblyAndResume(unittest.TestCase):
         rotated["top_asm"]["components"][1]["transform"] = _col_rot_to_creo_4x4(
             [[-s, -c, 0.0], [c, -s, 0.0], [0.0, 0.0, 1.0]], [200.0, 0.0, 0.0]
         )
-        bad_rot = verify_reopened_assembly_instances(doc, rotated, built_registry=built_reg)
+        bad_rot = verify_reopened_assembly_instances(
+            doc, rotated, built_registry=built_reg, saved_reloaded=True
+        )
         self.assertEqual(bad_rot["status"], "failed")
 
         # Counter-example 3: swapped child reference -> MUST FAIL
         swapped = copy.deepcopy(insp_map)
         swapped["top_asm"]["components"][2]["model_name"] = "m_base"
-        bad_ref = verify_reopened_assembly_instances(doc, swapped, built_registry=built_reg)
+        bad_ref = verify_reopened_assembly_instances(
+            doc, swapped, built_registry=built_reg, saved_reloaded=True
+        )
         self.assertEqual(bad_ref["status"], "failed")
         self.assertTrue(
             any(i.get("reason") == "INSTANCE_REFERENCE_MISMATCH" for i in bad_ref["instances"])

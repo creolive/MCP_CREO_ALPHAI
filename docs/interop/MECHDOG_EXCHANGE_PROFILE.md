@@ -1,5 +1,8 @@
 ﻿# MechDog 交换 Profile 规范（MECHDOG_EXCHANGE_PROFILE）
 
+> [!NOTE]
+> **规范唯一事实源已迁移（CR-01）**：本规范的唯一权威版本已迁至独立 MIT 契约仓 **[wudahua/CrossCAD-IR](https://github.com/wudahua/CrossCAD-IR)**（[`spec/EXCHANGE_PROFILE.md`](https://github.com/wudahua/CrossCAD-IR/blob/main/spec/EXCHANGE_PROFILE.md)），当前 Creo 仓锁定依赖 `crosscad-ir @ git+https://github.com/wudahua/CrossCAD-IR@v1.1.2`。本文件仅作为兼容副本保留至 Creo `0.13x`，跨端 Profile 语义变更请先在 `CrossCAD-IR` 提 PR，禁止仅在本仓单边修改。
+
 > **Copyright (c) 2026 MechDog Project Contributors**  
 > **License**: MIT  
 > **Profile Version**: `1.1.0`（FEAT-233 草案）
@@ -475,3 +478,12 @@
 - **节点 #37 `surface_cut`**：映射为原生 `solidify(mode="cut", reference={"kind": "quilt_feature", "label": surface}, side=...)`，支持可选 `side`（`positive`/`negative`/`flip`/`side1`/`side2`）或 `flip_side` 布尔值。
 - **节点 #38 `var_fillet`**：映射为原生 `round(variable_radii=..., references=..., transitions=..., propagate=...)`，支持 `control_points`/`radii`（每项正有限米制 `radius` + 二选一 `ratio ∈ [0,1]` 或 3D `point`）或 `start_radius` + `end_radius` 简写；边锚点继续执行 Fail-Closed 检查。
 - **`surface_extrude` 拔模**：支持可选 `draft_angle`（弧度，结合 `draft_outward` 转角度）直通原生 `extrude(mode="surface", draft_angle=...)`。
+
+## FEAT-257 单文件离线预检与回执核验
+
+在 Python 中使用 `from creo_mechdog.crosscad import run_analysis_file`。仅传文件路径时只读预检整棵树。传 `require_mates=True` 时拒绝延后配合。单件工具继续拒绝整装输入，公开工具数量不变。
+
+- 分步构建需要单独的 `checkpoint_path` 和显式的 `submit_part_fn`、`submit_assembly_fn`、`poll_job_fn` 回调。复用完成项必须提供 `verify_model_fn(model_id, revision)`。提交前写入意图，受理后仅查原作业。明确失败且 `native_called=false` 才可由调用方再次恢复，其他未知结果必须对账。每个检查点只允许一个编排进程写入。
+- 验收时传同一文件、检查点和按文档键索引的 `reopened_receipts`，不传执行回调。回执需要本次 job_id、model_id、正整数 revision、succeeded 状态及明确的布尔重开证据。重开组件使用稳定实例 ID 或唯一的模型身份和位姿匹配。独立快照映射可在注册项 `reopened_instances[实例路径]` 中记录 doc_key、model_id、revision、feature_id、snapshot_name。仅位置正确不能证明配合。
+- 图中内部点使用米，`interior_point`、`interior_point_3d` 与 `point_2d`、`point_3d` 对应，中心另存。显式 `extrude_direction_basis` 优先。未知必需关系 `required_relations` 在编译前拒收。
+- 选区测量读取目标 `inspection.reopened_sections[节点 ID]`。必须有来源 `reopened_feature_section`、entity_ref、model_id、revision、frame_mm（原点 mm、两个单位轴）和 regions。每个区域提供独立闭合的 profile_m 与布尔 selected。以目标轮廓检测包含和排除点并计算面积。若要求面积则还需约定检查项 area_tolerance_mm2。禁止用输入轮廓、健康标记、全局质量属性补齐缺失证据。此接口已做合成数据验证，尚无原生重开截面实测。

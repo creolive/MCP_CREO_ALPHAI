@@ -3643,7 +3643,9 @@ def compile_sw_graph(
         .strip()
         .lower()
     )
-    skip_sw_datum_flip = (effective_source_cad == "creo") or (direction_basis == "sketch_frame")
+    skip_sw_datum_flip = (
+        (direction_basis == "sketch_frame") if direction_basis else effective_source_cad == "creo"
+    )
 
     errors = list(profile_report.errors)
     gaps = list(profile_report.gaps)

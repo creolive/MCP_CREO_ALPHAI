@@ -42,6 +42,20 @@ jobs:
         run: |
           python tools/check_worktree_clean.py --compare-to build/r9_worktree_baseline.json
           python tools/check_worktree_clean.py --include-untracked
+      - name: Checkout CrossCAD-IR v1.1.2 conformance fixtures (CR-06)
+        uses: actions/checkout@v4
+        with:
+          repository: wudahua/CrossCAD-IR
+          ref: v1.1.2
+          path: build/crosscad-ir-conformance
+      - name: Run CrossCAD-IR parity check (CR-02)
+        run: python tools/crosscad_parity_check.py --conformance-dir build/crosscad-ir-conformance
+      - name: Run CrossCAD-IR L1 conformance (CR-06)
+        working-directory: build/crosscad-ir-conformance
+        run: crosscad-ir conformance run --level L1 --cad creo --adapter "python -m creo_mechdog.crosscad conformance-adapter" --report ../../build/l1.json
+      - name: Run CrossCAD-IR L2 conformance (CR-06)
+        working-directory: build/crosscad-ir-conformance
+        run: crosscad-ir conformance run --level L2 --cad creo --adapter "python -m creo_mechdog.crosscad conformance-adapter" --report ../../build/l2.json
       - name: Upload development evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -50,4 +64,6 @@ jobs:
           path: |
             build/development_check.json
             build/unit_test_report.json
+            build/l1.json
+            build/l2.json
           if-no-files-found: warn

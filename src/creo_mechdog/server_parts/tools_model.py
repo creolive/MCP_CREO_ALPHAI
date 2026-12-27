@@ -968,6 +968,10 @@ async def creo_execute_ir(
                             "approximation_used": bool(analysis_meta.get("approximation_used")),
                             "graph": analysis_meta.get("graph"),
                             "expected_model_id": result.get("model_id"),
+                            "expected_job_id": result["job_id"],
+                            "expected_revision": result.get("revision")
+                            if result.get("status") == "succeeded"
+                            else None,
                         }
                         _bridge.write_json(ctx_path, ctx_payload)
             except (OSError, ValueError):

@@ -13,6 +13,16 @@
 - **文档规范**：历史演进与背景说明见 [GOVERNANCE_HISTORY.md](docs/development/GOVERNANCE_HISTORY.md)；文档归档与防膨胀规则见 [docs/README.md](docs/README.md)。
 - **复杂自由曲面按需路由**：遇到复杂自由曲面需求（边界混合、可变截面扫描、曲面合并实体化等）时，先按需读取 `src/creo_mechdog/recipes/`（或 `creo://recipes/{topic}` / `creo_get_recipe`）对应配方，或调用 `creo_capabilities(category="surface")` 获取操作参数语法与版本边界。
 
+## CrossCAD-IR 规则（AG-01，必须遵守）
+
+1. 规范的唯一事实源是 [wudahua/CrossCAD-IR](https://github.com/wudahua/CrossCAD-IR)，本仓库不维护独立规范副本（`docs/interop/` 兼容副本除外，保留至 Creo `0.13x`）。
+2. 协议标识保持小写：`crosscad-ir/1.x`、`crosscad-package/1`；项目/规范/仓库名写作 `CrossCAD-IR`。
+3. 本仓库导出的任何 Layer 1 IR，写盘前必须通过 `crosscad_ir.validate()`（与本仓校验器）自检；不通过则报 GAP，不得静默输出不合格图。
+4. 私有参数统一放在 `extensions.creo` 下；影响几何结果的参数必须列进 `extensions_required`，仅说明性元数据列进 `extensions_used`。
+5. 改动 Layer 1 Profile 语义（字段、单位、取值、错误码）必须先在 `wudahua/CrossCAD-IR` 提 PR，不得仅在本仓单边修改；依赖以 PEP 508 git tag 直链锁定（禁止未发 PyPI 前使用无源范围写法或指向 `main`）。
+6. 同一个 GAP 最多修 3 轮；同一假设失败 2 次立即换策略。
+7. 实机互转验收必须产出 `crosscad-evidence/1` 证据（`verify_mode != "memory"`，LF 归一化 SHA-256），并提交至 `CrossCAD-IR/evidence/creo/`。
+
 ## 构建、测试与开发命令
 
 按改动类型选择[开发命令与检查](docs/DEVELOPMENT.md#命令与检查)。
