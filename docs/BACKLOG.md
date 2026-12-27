@@ -1,19 +1,19 @@
 # 统一开发台账（按功能域）
 
-最新正式版 **0.127.0**（2026-12-27 MINOR，公开工具 130 / 默认 compact 20，内置种子 12 枚，内置工程配方 15 篇；合入 `FEAT-257` 含 `native/ir_source_assembly.cpp` 1 行惯量导出并已重编 `creo_worker.exe`）。交付 `DEV-144`（升锁 `crosscad-ir@v1.2.0`、拆除预览豁免、执行 `surface_cut`/`var_fillet` 冻结契约与缺省 `box` 对齐 `front`）、`BUG-379`（手写夹具出处规则与 BR-03/曲面变圆角解析基准）及 `FEAT-257` Creo 侧补证子项（重开截面、快照实例绑定、装配惯量导出、首凸台偏移方向），Creo 10 实机 **7/7** 目标全部 `PASS_CORE_STRICT`（6/6 全非空指标、`final_reload`），服务声明保持 `"L2"`。`DEV-144`/`BUG-379` 已移入[完成档案](BACKLOG_COMPLETED.md)。开放台账当前 **4** 项（正式版既有 `FEAT-123`、`FEAT-032`、`FEAT-257` 3 项，另有未发版分支 `codex/bug380-sunglasses-ir-c1-preview` 上的 1 项本批修复项）。历史交付详情见[完成档案](BACKLOG_COMPLETED.md)。
+最新正式版 **0.127.0**（2026-12-27 MINOR，公开工具 130 / 默认 compact 20，内置种子 12 枚，内置工程配方 15 篇；合入 `FEAT-257` 含 `native/ir_source_assembly.cpp` 1 行惯量导出并已重编 `creo_worker.exe`）。交付 `DEV-144`（升锁 `crosscad-ir@v1.2.0`、拆除预览豁免、执行 `surface_cut`/`var_fillet` 冻结契约与缺省 `box` 对齐 `front`）、`BUG-379`（手写夹具出处规则与 BR-03/曲面变圆角解析基准）及 `FEAT-257` Creo 侧补证子项（重开截面、快照实例绑定、装配惯量导出、首凸台偏移方向），Creo 10 实机 **7/7** 目标全部 `PASS_CORE_STRICT`（6/6 全非空指标、`final_reload`），服务声明保持 `"L2"`。`DEV-144`/`BUG-379` 已移入[完成档案](BACKLOG_COMPLETED.md)。开放台账当前 **5** 项（正式版既有 `FEAT-123`、`FEAT-032`、`FEAT-257` 3 项，另有未发版分支 `codex/bug380-sunglasses-ir-c1-preview` 上的 2 项本批修复项）。历史交付详情见[完成档案](BACKLOG_COMPLETED.md)。
 ## 使用与计数
 
 - **轻量规则（DEV-140）**：本台账只追踪**真正待办或尚未合入发版**的事项，按 9 大功能域分组；日常小缺陷/小改进直接记一行（可不建独立 `docs/work-items/<ID>.md`），仅跨模块/大改动按需建卡。
 - **验收标准**：本地自动化门禁（`tools/dev_check.py` + `tools/blackbox/` 公开 MCP 黑盒 / Creo 10 实机）+ AI Agent 实际建新模型、视觉与几何合理即可关闭；已取消 WorkBuddy 人工黑盒与 Creo 9/12.4 跨版本对照门槛（收到新反馈再开新缺陷）。
 
-当前唯一 ID **4**（BUG **1**、FEAT **3**、DEV **0**）；按功能域统计如下（供 `tools/check_backlog_counts.py` 自检）：
+当前唯一 ID **5**（BUG **2**、FEAT **3**、DEV **0**）；按功能域统计如下（供 `tools/check_backlog_counts.py` 自检）：
 
 | 当前分类 | 唯一 ID 数 |
 | --- | --- |
 | 草图与约束 | 0 |
 | 基础实体与特征编辑 | 1 |
 | 圆角与倒角 | 0 |
-| 阵列、镜像与多实体 | 1 |
+| 阵列、镜像与多实体 | 2 |
 | 曲面、放样与种子库 | 1 |
 | 钣金 | 0 |
 | 装配与干涉 | 0 |
@@ -39,6 +39,7 @@
 | ID | 优先级 | 状态 | 目标版本 | 简短目标 / 下一步 |
 | --- | --- | --- | --- | --- |
 | FEAT-032 | P2 | 受 SDK 边界阻塞（0.111.0 探针固化） | 未排期 | `0.111.0` 已补齐 leader 准入守卫与 `PRO_FEATURE` 曲线引用路径，但 Creo 10 实机探针（`f9fef7ba` 拉伸、`bf1d3f29` 孔 leader）在无交互原点绑曲线上下文下再生仍将 leader 置 `status=6`（`unregenerated`）；保持 Fail-Closed（曲线阵列请继续使用 `curve_array_extrude`）。 |
+| BUG-381 | P1 | 分支已修复未发版（本仓侧已实机验证） | 下一发版版本（分支 codex/bug380-sunglasses-ir-c1-preview） | ① 静态实体追踪引入别名账本：`combine`/`boolean_bodies` 消费 `tool` 并把存活目标体及 cut 等特征标签并入存活别名集，使以切除标签为 `main_body` 的 `combine` 产物再 `mirror_body(merge_solids=true)` 能证明为唯一活动实体而降为整件 `mirror(kind="part")`（实机体积 3900→7800 mm³ 精确对称）；② 对源为独立对称 `thicken`（`merge_result=false`/`new_body=true`、`side="both"`）且 `merge_solids=false` 的 `mirror_body` 新增确定性重放：不依赖 ProMirror 面组镜像（实机验证同计划 `kind="feature"` 被实体回放适配拦截、`kind="quilt_feature"` 走 `PRO_FEAT_SRF_MDL` 在 Creo 10 报 `ProError -1`），改为镜像上游源曲面（`surface_sweep`/`surface_planar`/`surface_fill`）的草图与截面并用原生 `sweep(mode="surface")`/`surface_fill` 重放镜像片，再镜像裁剪草图与 `keep_near_point` 经 `surface_trim` 重裁并做对称 `thicken(new_body=True, 2T)`（实机左右镜片体积 3139.932 vs 3139.932 mm³，总 6279.866 mm³，包络关于 YZ 对称）；③ 移除 `kept_quilt_id` 镜像 `surface_trim` 标签等误导 hint，单边/非独立源仍 fail-closed。 |
 
 ## 曲面、放样与种子库
 
