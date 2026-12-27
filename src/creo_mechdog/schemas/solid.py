@@ -275,13 +275,14 @@ class ExtrudeOp(StrictModel):
     draft_angle: Annotated[float, Field(gt=-85, lt=85)] | None = Field(
         default=None,
         description=(
-            "Native extrude draft/taper angle in degrees (blind solid add/cut only, neutral plane = "
-            "sketch plane). Positive angles flare OUTWARD; negative angles taper INWARD. Each wall "
-            "offsets by delta = effective_depth * tan(|draft_angle|) (effective_depth = depth/2 for "
-            "direction='symmetric'), so full width/diameter changes by 2*delta and half-width/radius "
-            "changes by delta. For an ellipse (semi-axes a, b), inward offset self-intersects once "
-            "delta reaches the minimum radius of curvature min(a,b)^2 / max(a,b). A negative angle "
-            "that collapses the section is rejected pre-submission with DRAFT_COLLAPSES_SECTION."
+            "Native extrude draft/taper angle in degrees (blind/to_surface solid add/cut or "
+            "surface extrudes, neutral plane = sketch plane). Positive angles flare OUTWARD; "
+            "negative angles taper INWARD. Each wall offsets by delta = effective_depth * "
+            "tan(|draft_angle|) (effective_depth = depth/2 for direction='symmetric'), so full "
+            "width/diameter changes by 2*delta and half-width/radius changes by delta. For an "
+            "ellipse (semi-axes a, b), inward offset self-intersects once delta reaches the "
+            "minimum radius of curvature min(a,b)^2 / max(a,b). A negative angle that collapses "
+            "the section is rejected pre-submission with DRAFT_COLLAPSES_SECTION."
         ),
     )
     #: FEAT-106 / BUG-229: opt-in polyline approximation segment count for b_spline entities
@@ -389,8 +390,10 @@ class ExtrudeOp(StrictModel):
         elif self.to_surface_ref is not None:
             raise ValueError("to_surface_ref is only valid when depth_type='to_surface'")
         if self.depth2_type is not None:
-            if self.mode == "surface" and self.depth2_type != "to_surface":
-                raise ValueError("depth2_type is supported for solid add/cut extrusions only")
+            if self.mode == "surface" and self.depth2_type == "to_next":
+                raise ValueError(
+                    "depth2_type='to_next' is supported for solid add/cut extrusions only"
+                )
             if self.direction == "symmetric":
                 raise ValueError(
                     "depth2_type cannot be combined with direction='symmetric'; use "
@@ -419,8 +422,6 @@ class ExtrudeOp(StrictModel):
         if self.thin_side != "both" and self.thin is None:
             raise ValueError("thin_side requires thin thickness to be set")
         if self.draft_angle is not None:
-            if self.mode == "surface":
-                raise ValueError("draft_angle is supported for solid add/cut extrusions only")
             if self.depth_type == "through_all":
                 raise ValueError("draft_angle requires depth_type='blind'")
             if self.thin is not None:

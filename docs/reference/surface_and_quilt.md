@@ -221,9 +221,14 @@ CLI 也可读取保存的质量回执或单接缝 `native_result.json`。输入�
 原件已归档（Git 标签 `archive/pre-docs-cleanup-v0.60.1` 下的 `docs/validation/feedback-0.33.0-2026-11-21/`）；**本仓库本批未实机复验**，
 不能当作本机或当前版本已验收。
 
-`surface_boundary_fill` 仍不可用（见 `UNAVAILABLE_OPERATIONS`）；开放壳体封口用
-「闭合双 `b_spline` 草图 + `surface_fill` + `quilt_merge`」绕行，且每步必须是**独立
-作业**，等到 `saved_file_reloaded_and_verified=true` 再进入下一步。
+`surface_boundary_fill` 仍不可用（见 `UNAVAILABLE_OPERATIONS`；`v0.122.0` Creo 10.0.0.0 实机双路径探针证实免常驻回调 Route A `create_code=0 / extract_code=-18`、Route B `Probbl.h` 直建 `create_code=-2`［`TAN_COND_TYPE=0/1/2`］）；开放壳体封口用常驻回调 `creo_surface_loft` 或「闭合双 `b_spline` 草图 + `surface_fill` + `quilt_merge`」。
+
+## 曲面延伸、删除体与删除面组（`v0.122.0` / `FEAT-259`）
+
+- **`surface_extend`**（`PRO_FEAT_EXTEND=989`，Creo 10 `INCOMPLETE` + `ProFeatureElemtreeExtract` 实测元素树）：通过 `quilt` + `edge_near=[x,y,z]`（或 `all_boundary_edges=true`，或显式 `reference`/`edges`）延伸单侧开放边界边。仅开放 Creo 10 实测验证的两种 `extend_type`：`"same"`（2，默认，同曲率延伸）与 `"tangent"`（3，线性相切延伸）；`type=0`（再生 `status=6`）与 `type=1`（`create_code=-1`）保持 Fail-Closed。
+- **`delete_body`**（`PRO_FEAT_REMOVEBODY=1307`）：通过 `body_label`、`body_id` 或 `bodies[]` 移除多实体零件中的指定活动实体，保留其余实体与历史可再生。
+- **`delete_quilt`**（`PRO_FEAT_RM_SURF=1243` + `PRO_SURFCOLL_QUILT_SRFS`）：移除目标面组全部表面。Creo 会在 `ProSolidQuiltVisit` 保留 0 面空槽，回执以 `target_quilt_removed=true`、`target_quilt_after_face_count=0` 与 `after_non_empty_quilt_count` 判定。
+- **`extrude(mode="surface")` 与同计划修剪链**：`ProExtrude.h` 表 4.2/注 4 允许曲面拉伸使用 `draft_angle` 与 `depth2_type="blind"/"to_surface"`（已放开校验并实机验证）；旧版 `BUG-115` 同计划 `surface_fill -> surface_trim -> thicken` 拦截已于 `0.122.0` 解除（Creo 10 实机 `1200 -> 900 -> 600 mm² -> 1200.0 mm³`）。
 
 | 步骤 | 工具 | 关键参数 | 该报告中的产出 |
 | --- | --- | --- | --- |

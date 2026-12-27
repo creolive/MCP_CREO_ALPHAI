@@ -38,6 +38,8 @@ HEADERS = [
     "ProTrim.h",
     "ProStdSection.h",
     "ProMerge.h",
+    "ProRemoveBody.h",
+    "ProRemoveSurf.h",
 ]
 
 PROBES = ("PRO_E_HLE_ADD_PARAMETERS", "PRO_HOLE_NO_PARAMETERS_FLAG")

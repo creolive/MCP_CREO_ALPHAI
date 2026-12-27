@@ -217,13 +217,20 @@ def modeling_families() -> dict:
                 "creo_surface_round",
                 "creo_measure_surface_curvature",
                 "creo_inspect_surface_quality",
+                "surface_extend",
+                "delete_body",
+                "delete_quilt",
             ],
             "scope": (
                 "boundary-blend a quilt from 2-32 sketch sections (two ruled, three or more "
                 "one smooth blend) with optional guides, plus curve/edge ids and one "
                 "convergence point as FEAT-065 M3 inputs (Creo 12.4.0.0 live-verified) and "
                 "tangency to the face next to an edge first/last section (FEAT-065 M4) "
-                "(measured area and closure); trim one quilt "
+                "(measured area and closure); extend one-sided quilt boundary edges via "
+                "surface_extend (PRO_FEAT_EXTEND, extend_type='same' [2] or 'tangent' [3], "
+                "edge_near / all_boundary_edges / explicit edge refs, v0.122.0); remove "
+                "active solid bodies via delete_body (PRO_FEAT_REMOVEBODY) or strip all "
+                "surfaces of a target quilt via delete_quilt (PRO_FEAT_RM_SURF); trim one quilt "
                 "with another quilt, a datum-plane label or a curve geometry id, naming the "
                 "kept side either by the one/two flag or by keep_near_point=[x,y,z] (mm, "
                 "projected onto the target; a point on the cut line within 0.001 mm is "
@@ -252,7 +259,13 @@ def modeling_families() -> dict:
                 "with a non-adjacent pair failing regeneration and rolling back; "
                 "surface_curvature: 2026-11-08 live planar 0.0 1/mm, R8 sphere "
                 "0.125 1/mm / 8.0 mm, 90-degree G1 between adjacent planar walls, "
-                "revision unchanged"
+                "revision unchanged; "
+                "v0.122.0 Creo 10.0.0.0 live: surface_extend (PRO_FEAT_EXTEND=989, "
+                "R=20 quarter-cylinder 942.4778 mm2 -> same=2: 1245.6941 mm2, tangent=3: "
+                "1242.4778 mm2, arc edge -> z=40 / 1256.6371 mm2); delete_body "
+                "(PRO_FEAT_REMOVEBODY=1307, 2->1 bodies, 3000->2000 mm3); delete_quilt "
+                "(PRO_FEAT_RM_SURF=1243, target stripped to 0 faces / 0.0 mm2); same-plan "
+                "fill->trim->trim->thicken 1200->900->600 mm2->1200.0 mm3"
             ),
             "limits": (
                 "quilt merge joins exactly two touching or intersecting quilts and reports "
@@ -268,11 +281,13 @@ def modeling_families() -> dict:
                 "documented INTERSECT feature owns trimmed surfaces in no quilt that answer no "
                 "area query, and trimming each quilt in turn fails because the second knife is "
                 "already cut (2026-11-30 live); the refusal receipt carries both input areas "
-                "and both point projections; a merge, mirror or trim result label resolves to the quilt the native operation measured and the receipt publishes its quilt_id; when no unique result quilt can be identified the reference is refused with candidate guidance instead of guessing (older builds failed resolving the merge feature label with ProFeatureGeomitemVisit -4, 2026-11-10 Creo 10 report); in-plan reuse is live-verified on Creo 10.0.0.0 (a merge result consumed by solidify at the expected volume), while a later job has no in-memory alias and must use the published quilt_id or keep referencing the original target quilt label; "
-                "the closed non-planar boundary fill stays gated "
-                "(UNAVAILABLE_OPERATIONS; the former single-direction candidate "
-                "regenerated to no quilt; DEV-078's four-boundary two-direction route "
-                "is offline only and rejects unsupported parameter reversals); surface_loft is "
+                "and both point projections; a merge, mirror or trim result label resolves to the quilt the native operation measured and the receipt publishes its quilt_id; when no unique result quilt can be identified the reference is refused with candidate guidance instead of guessing (older builds failed resolving the merge feature label with ProFeatureGeomitemVisit -4, 2026-11-10 Creo 10 report); in-plan reuse is live-verified on Creo 10.0.0.0 (a merge result consumed by solidify at the expected volume, and same-plan fill->trim->trim->thicken at 1200.0 mm3), while a later job has no in-memory alias and must use the published quilt_id or keep referencing the original target quilt label; "
+                "callback-free surface_boundary_fill stays gated "
+                "(UNAVAILABLE_OPERATIONS; v0.122.0 Creo 10 live probes confirmed Route A "
+                "INCOMPLETE+Extract returns create_code=0 / extract_code=-18 and Route B direct "
+                "Probbl.h tree returns create_code=-2 for TAN_COND_TYPE=0/1/2 because "
+                "TAN_COND_FREE is absent from Creo 10/13.4 SDK headers); resident-callback "
+                "surface_loft is usable now with "
                 "2-32 single-curve sections (two = ruled straight, three or more = one smooth "
                 "blend through every section) with an optional second direction of 2-8 guide "
                 "sketches that bend the surface; one guide alone does not regenerate; curve/"

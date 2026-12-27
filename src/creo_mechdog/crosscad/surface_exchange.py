@@ -654,30 +654,105 @@ def _sweep(node: Node, sketches: dict[str, Node]) -> Node:
     )
 
 
+def _resolve_planar_trim_bounds(
+    target_id: str, prior: list[Node], sketches: dict[str, Node]
+) -> tuple[list[float], list[tuple[float, float]]]:
+    """Walk backward across planar/fill/trim nodes to recover trimmed XY bounds (mm)."""
+    by_id = {n["id"]: n for n in prior if isinstance(n, dict) and isinstance(n.get("id"), str)}
+    cur_id = target_id
+    chain: list[Node] = []
+    seen_ids: set[str] = set()
+    while True:
+        if cur_id in seen_ids or cur_id not in by_id:
+            raise SurfaceGap(
+                f"Cannot trace planar bounds for trim target {target_id!r}.",
+                "Reference an earlier surface_planar, surface_fill, or cascaded trim_surface.",
+            )
+        seen_ids.add(cur_id)
+        n = by_id[cur_id]
+        ntype = n.get("type")
+        if ntype in ("surface_planar", "surface_fill"):
+            if ntype == "surface_planar":
+                _fields(n, "id", "type", "sketch")
+                key = n.get("sketch")
+            else:
+                key = _boundary(n)
+            if not isinstance(key, str) or key not in sketches:
+                raise SurfaceGap(
+                    "Missing trim contour.", "Reference an earlier rectangular sketch."
+                )
+            origin, rect = _section_xy(sketches[key], "rectangle")
+            _fields(rect, "kind", "cx", "cy", "width", "height")
+            center = _point_mm([rect.get("cx", 0), rect.get("cy", 0), 0])
+            dims = _point_mm([rect.get("width"), rect.get("height"), 0])
+            bounds = [
+                (origin[i] + center[i] - dims[i] / 2, origin[i] + center[i] + dims[i] / 2)
+                for i in (0, 1)
+            ]
+            break
+        if ntype == "trim_surface":
+            chain.append(n)
+            sb = n.get("surface_bodies")
+            if isinstance(sb, list) and len(sb) == 1 and isinstance(sb[0], str):
+                cur_id = sb[0]
+                continue
+            # Sketch-tool trim without explicit surface_bodies: locate sole base before it.
+            pos_n = next((idx for idx, x in enumerate(prior) if x is n), 0)
+            src_id, lo, hi = _source(prior[:pos_n], sketches)
+            origin = [0.0, 0.0, 0.0]
+            bounds = [(m_to_mm(lo[0]), m_to_mm(hi[0])), (m_to_mm(lo[1]), m_to_mm(hi[1]))]
+            break
+        raise SurfaceGap(
+            f"Unsupported trim target node type {ntype!r} for {cur_id!r}.",
+            "Target a surface_planar, surface_fill, or cascaded trim_surface on XY.",
+        )
+
+    # Replay prior trims in chronological order to narrow bounds cleanly.
+    for prev_trim in reversed(chain):
+        tool = prev_trim.get("trim_tool")
+        picks = prev_trim.get("pick_points")
+        if not isinstance(picks, list) or len(picks) != 1 or not is_vec3(picks[0]):
+            continue
+        pick_mm = _point_mm(picks[0])
+        if isinstance(tool, dict) and tool.get("datum") in ("right", "top"):
+            axis = DATUM_TO_NORMAL_AXIS[tool["datum"]]
+            i = 0 if axis == "x" else 1
+            cut = m_to_mm(tool["offset"])
+            lo_b, hi_b = bounds[i]
+            if lo_b < cut < hi_b:
+                if pick_mm[i] < cut:
+                    bounds[i] = (lo_b, cut)
+                else:
+                    bounds[i] = (cut, hi_b)
+        elif isinstance(tool, str) and tool in sketches:
+            try:
+                x_m, _a, _b = _vertical(_primitive(sketches, tool, "line"))
+                cut = m_to_mm(x_m)
+                lo_b, hi_b = bounds[0]
+                if lo_b < cut < hi_b:
+                    bounds[0] = (lo_b, cut) if pick_mm[0] < cut else (cut, hi_b)
+            except SurfaceGap:
+                pass
+    return origin, bounds
+
+
 def _trim_datum(
-    node: Node, previous: Node, sketches: dict[str, Node], reserved: set[str]
+    node: Node, prior: list[Node], sketches: dict[str, Node], reserved: set[str]
 ) -> list[Node]:
     _fields(node, "id", "type", "surface_bodies", "trim_tool", "pick_points", "keep", "mutual")
+    sb = node.get("surface_bodies")
     if (
         node.get("mutual", False) is not False
-        or previous.get("type") != "surface_planar"
-        or node.get("surface_bodies") != [previous.get("id")]
+        or not isinstance(sb, list)
+        or len(sb) != 1
+        or not isinstance(sb[0], str)
     ):
         raise SurfaceGap(
             "Ambiguous trim target.",
-            "List only the immediately preceding surface_planar id in surface_bodies. Disable mutual trim.",
+            "List one earlier surface_planar, surface_fill, or trim_surface id in surface_bodies. Disable mutual trim.",
         )
-    _fields(previous, "id", "type", "sketch")
-    key = previous.get("sketch")
-    if not isinstance(key, str) or key not in sketches:
-        raise SurfaceGap("Missing trim contour.", "Reference an earlier rectangular sketch.")
-    origin, rect = _section_xy(sketches[key], "rectangle")
-    _fields(rect, "kind", "cx", "cy", "width", "height")
-    center = _point_mm([rect.get("cx", 0), rect.get("cy", 0), 0])
-    dims = _point_mm([rect.get("width"), rect.get("height"), 0])
-    bounds = [
-        (origin[i] + center[i] - dims[i] / 2, origin[i] + center[i] + dims[i] / 2) for i in (0, 1)
-    ]
+    target_id = sb[0]
+    origin, bounds = _resolve_planar_trim_bounds(target_id, prior, sketches)
     tool = node.get("trim_tool")
     if not isinstance(tool, dict) or tool.get("datum") not in ("right", "top"):
         raise SurfaceGap(
@@ -687,7 +762,7 @@ def _trim_datum(
     offset = tool.get("offset")
     if not is_finite_number(offset) or not 0 < offset <= 1000:
         raise SurfaceGap(
-            "Invalid datum offset.", "Provide a positive offset in meters within the rectangle."
+            "Invalid datum offset.", "Provide a positive offset in meters within the sheet bounds."
         )
     cut = m_to_mm(offset)
     axis = DATUM_TO_NORMAL_AXIS[tool["datum"]]
@@ -706,7 +781,7 @@ def _trim_datum(
     ):
         raise SurfaceGap(
             "Cut or pick outside a unique region.",
-            "Cross the rectangle and sample its face >0.01 mm away from the cut and edges.",
+            "Cross the remaining sheet region and sample its face >0.01 mm away from the cut and edges.",
         )
     label = make_unique_label(node["id"], "_plane", reserved)
     return [
@@ -719,7 +794,7 @@ def _trim_datum(
         dict(
             op="surface_trim",
             label=node["id"],
-            target=dict(kind="quilt_feature", label=previous["id"]),
+            target=dict(kind="quilt_feature", label=target_id),
             tool=dict(kind="datum_plane", label=label),
             keep_near_point=pick,
         ),
@@ -883,7 +958,6 @@ def lower_surface(
         ]
     if kind == "trim_surface":
         if isinstance(node.get("trim_tool"), dict):
-            previous = prior[-1] if prior else {}
-            return _trim_datum(node, previous, sketches, reserved)
+            return _trim_datum(node, prior, sketches, reserved)
         return _trim_sketch(node, prior, sketches, reserved, warnings)
     raise SurfaceGap(f"Unsupported surface node {kind!r}.", "Use a reviewed native plan.")

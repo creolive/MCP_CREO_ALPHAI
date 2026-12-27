@@ -20,6 +20,13 @@
   - `"new"`: switch `PRO_E_BODY_USE` to `NEW` to materialize a fresh body.
 - Any failure rolls back to the saved checkpoint without leaving the model dirty.
 
+## 4. Surface Extend, Body/Quilt Delete & Drafted Surface Extrude (`v0.122.0`)
+- **`surface_extend`** (`PRO_FEAT_EXTEND=989`): extend one-sided quilt boundary edges via `quilt` + `edge_near=[x,y,z]` (or `all_boundary_edges=true`, or explicit `reference`/`edges`), positive `distance` (mm), and Creo 10 verified `extend_type`: `"same"` (2, default circular/curvature continuation) or `"tangent"` (3, linear tangent).
+- **`delete_body`** (`PRO_FEAT_REMOVEBODY=1307`): remove one or more active solid bodies via `body_label`, `body_id`, or `bodies[]`.
+- **`delete_quilt`** (`PRO_FEAT_RM_SURF=1243`): strip all surfaces of a target quilt via `reference` (`PRO_SURFCOLL_QUILT_SRFS`). Note Creo keeps a 0-face empty quilt slot in `ProSolidQuiltVisit`; verify `target_quilt_removed=true` and `after_non_empty_quilt_count`.
+- **Same-plan chaining (`BUG-115` resolved in `v0.122.0`)**: `surface_fill -> surface_trim -> surface_trim -> thicken` now runs reliably in ONE `creo_execute_plan` (or `creo_execute_ir` via cascaded `trim_surface`).
+- **`extrude(mode="surface")`**: now allows `draft_angle` (degrees) and `depth2_type="blind"|"to_surface"` (as well as `start_offset` and `depth_type="to_surface"`).
+
 ## 1.5 Thicken 与 surface_trim 易错点（0.106.0）
 - `thicken` 引用曲面的字段名是 **`reference`**（如 `"reference": {"kind":"quilt_feature","label":"..."}`），不是 `quilt`；`side="symmetric"` 的 `thickness` 是**总壁厚**（每侧一半）；`new_body=true` 在 0.106.0 起真实新建独立体（仅限 `mode="add"`，回执看 `new_body_verified`）。
 - `surface_trim.tool` 支持 `{"kind":"sketch","label":"..."}`（0.106.0 起自动展开为 `<trim_label>_curtain` 曲面拉伸帘面，仅配 `keep_near_point`，可选 `depth`/`direction`），也可传 `quilt`/`quilt_feature` 或 `datum_plane`/`curve` 引用。

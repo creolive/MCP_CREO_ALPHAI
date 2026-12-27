@@ -243,19 +243,19 @@ class TestExtrudeDraftAndRecolorPartSchema(unittest.TestCase):
             ]
         )
         self.assertEqual(ops[0]["draft_angle"], 15.0)
-        with self.assertRaises(ValueError):
-            validate_operations(
-                [
-                    {
-                        "op": "extrude",
-                        "label": "bad_surf_draft",
-                        "sketch": "s1",
-                        "mode": "surface",
-                        "depth": 50,
-                        "draft_angle": 15.0,
-                    }
-                ]
-            )
+        surf_ops = validate_operations(
+            [
+                {
+                    "op": "extrude",
+                    "label": "surf_draft",
+                    "sketch": "s1",
+                    "mode": "surface",
+                    "depth": 50,
+                    "draft_angle": 15.0,
+                }
+            ]
+        )
+        self.assertEqual(surf_ops[0]["draft_angle"], 15.0)
         with self.assertRaises(ValueError):
             validate_operations(
                 [

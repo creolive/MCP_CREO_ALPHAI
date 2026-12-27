@@ -526,6 +526,21 @@ const std::unordered_map<std::string_view, OpHandler> &operation_registry() {
              generic_surface_trim(op);
              return J::object();
          }},
+        {"surface_extend",
+         [](const J &op, const std::string &) {
+             generic_surface_extend(op);
+             return J::object();
+         }},
+        {"delete_body",
+         [](const J &op, const std::string &) {
+             generic_delete_body(op);
+             return J::object();
+         }},
+        {"delete_quilt",
+         [](const J &op, const std::string &) {
+             generic_delete_quilt(op);
+             return J::object();
+         }},
         {"surface_loft", dispatch_surface_loft},
         {"surface_boundary_fill",
          [](const J &op, const std::string &) {

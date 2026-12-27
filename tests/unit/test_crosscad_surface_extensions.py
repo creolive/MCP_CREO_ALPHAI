@@ -63,7 +63,7 @@ def solid_probe(kind):
 
 class SurfaceTests(unittest.TestCase):
     def test_unchanged_vocabulary(self):
-        self.assertEqual(len(load_mapping_matrix()["by_type"]), 36)
+        self.assertEqual(len(load_mapping_matrix()["by_type"]), 38)
         self.assertTrue({"surface_loft", "trim_surface", "sketch_3d"} <= _CORE_COMPILED_NODES)
 
     def test_compiled_plans(self):
@@ -156,7 +156,8 @@ class SurfaceTests(unittest.TestCase):
                 self.assert_gap(g)
         g = graph("trim_surface")
         g["nodes"].append(dict(type="thicken", id="wall", surface="patch", thickness=0.001))
-        self.assert_gap(g)
+        compiled = compile_sw_graph(g)
+        self.assertEqual(compiled.operations[-1]["op"], "thicken")
 
     def test_spatial_gaps(self):
         for extra in [

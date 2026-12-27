@@ -80,6 +80,8 @@ _CORE_COMPILED_NODES = frozenset(
         "mirror",
         "linear_pattern",
         "circular_pattern",
+        "surface_cut",
+        "var_fillet",
         "rib",
         "box",
         "surface_extrude",
@@ -3186,11 +3188,6 @@ def _compile_node(
 
     elif ntype in SURFACE_NODES:
         try:
-            if ntype == "trim_surface" and pos != len(graph_nodes) - 1:
-                raise SurfaceGap(
-                    "Fresh trim cannot drive another operation (BUG-115).",
-                    "End this graph at trim_surface. Use the saved quilt in a later plan.",
-                )
             coplanar_3d = _coplanar_sketch_3d(node) if ntype == "sketch_3d" else None
             if coplanar_3d is not None:
                 sketch_op, synthetic_2d = coplanar_3d
@@ -3231,17 +3228,19 @@ def _compile_node(
             if node.get("mid_plane")
             else ("negative" if node.get("reversed") else "positive")
         )
-        ops.append(
-            {
-                "op": "extrude",
-                "label": node_id,
-                "sketch": node["sketch"],
-                "mode": "surface",
-                "depth_type": "blind",
-                "depth": m_to_mm(node["depth"]),
-                "direction": direction,
-            }
-        )
+        se_op: dict[str, Any] = {
+            "op": "extrude",
+            "label": node_id,
+            "sketch": node["sketch"],
+            "mode": "surface",
+            "depth_type": "blind",
+            "depth": m_to_mm(node["depth"]),
+            "direction": direction,
+        }
+        if node.get("draft_angle") is not None and float(node["draft_angle"]) > 0.0:
+            deg = rad_to_deg(node["draft_angle"])
+            se_op["draft_angle"] = deg if node.get("draft_outward") else -deg
+        ops.append(se_op)
         op_nodes.append(node_id)
         produced.append(node_id)
         used_labels.add(node_id)
@@ -3329,6 +3328,58 @@ def _compile_node(
         if node.get("merge_result") is False or node.get("new_body") is True:
             thicken_op["new_body"] = True
         ops.append(thicken_op)
+        op_nodes.append(node_id)
+        produced.append(node_id)
+        used_labels.add(node_id)
+
+    elif ntype == "surface_cut":
+        side_raw = node.get("side")
+        flip = node.get("flip_side") is True
+        side = "negative" if (flip or side_raw in ("negative", "flip", "side2")) else "positive"
+        ops.append(
+            {
+                "op": "solidify",
+                "label": node_id,
+                "reference": {"kind": "quilt_feature", "label": node["surface"]},
+                "mode": "cut",
+                "side": side,
+            }
+        )
+        op_nodes.append(node_id)
+        produced.append(node_id)
+        used_labels.add(node_id)
+
+    elif ntype == "var_fillet":
+        refs = _compile_edge_refs(node, node_id=node_id, node_type=ntype, gaps=gaps)
+        if not refs:
+            return ops, op_nodes, produced
+        raw_pts = node.get("control_points") or node.get("radii")
+        var_radii: list[dict[str, Any]] = []
+        if isinstance(raw_pts, list) and len(raw_pts) >= 2:
+            for pt in raw_pts:
+                entry: dict[str, Any] = {"radius": m_to_mm(pt["radius"])}
+                if "ratio" in pt and pt["ratio"] is not None:
+                    entry["ratio"] = float(pt["ratio"])
+                elif "point" in pt and is_vec3(pt["point"]):
+                    entry["point"] = [m_to_mm(c) for c in pt["point"]]
+                var_radii.append(entry)
+        else:
+            var_radii = [
+                {"radius": m_to_mm(node["start_radius"]), "ratio": 0.0},
+                {"radius": m_to_mm(node["end_radius"]), "ratio": 1.0},
+            ]
+        vf_op: dict[str, Any] = {
+            "op": "round",
+            "label": node_id,
+            "references": refs,
+            "variable_radii": var_radii,
+            "propagate": (
+                "chain" if node.get("propagate_tangent", True) is not False else "single"
+            ),
+        }
+        if node.get("transitions") is not None:
+            vf_op["transitions"] = node["transitions"]
+        ops.append(vf_op)
         op_nodes.append(node_id)
         produced.append(node_id)
         used_labels.add(node_id)
