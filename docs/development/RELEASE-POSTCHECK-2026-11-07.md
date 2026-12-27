@@ -8,7 +8,20 @@
 
 - Release: https://github.com/wudahua/MCP_CREO_MechDog/releases/tag/v0.123.0
 
-远端附件核对状态：发布后执行，当前未验证。预计发布的四件附件为 `MCP_CREO_MechDog-0.123.0-source.zip`、`MCP_CREO_MechDog-0.123.0-source.zip.sha256`、`MCP_CREO_MechDog-0.123.0-seed-library.zip`（SHA256 `8554cdfe9e972fd8d2f6c4fca9cf55944c20f1b8b625d9f3d6a2e9499f880f3d`）与 `MCP_CREO_MechDog-0.123.0-seed-library.zip.sha256`；发布完成后运行 `tools/check_release_assets.py --tag v0.123.0` 并在 `main` 回填远端 Release ID、时间戳、附注标签/提交号与四附件实测字节数及 SHA256。
+2026-12-27（Release 创建于 `2026-12-27T01:43:23Z` / 北京时间 `2026-12-27T09:43:23+08:00`，发布于 `2026-12-27T01:43:38Z` / 北京时间 `2026-12-27T09:43:38+08:00`）核对 GitHub Release（Release `499065567`，非草稿、非 Pre-release；附注标签 `v0.123.0` 的对象为 `3e1997884d2137f2055ccff0bbaddbc35bb2c09f`，解引用为目标提交 `a41b21b33a6b74abeee2a3d1e93ad845e16c838f`，与发布推送后、本回填提交前的远端 `refs/heads/main` 一致）：四附件与 Release 正文均已通过 `tools/check_release_assets.py --tag v0.123.0` 从远端逐个下载复核并退出码 0，输出 `v0.123.0: four assets downloaded and verified; both sidecars match; release body self-proof verified`。
+
+| 附件 | 字节数 | 远端 API SHA256 |
+| --- | ---: | --- |
+| `MCP_CREO_MechDog-0.123.0-source.zip` | 6,462,851 | `81306dae84ec406875674a88c0e297209555c80b196597a3fb1e7e45306d5632` |
+| `MCP_CREO_MechDog-0.123.0-source.zip.sha256` | 102 | `c33a45ce30974d8d0f96f4f37c7b6e3e5c6816d83754bdeece8eb3d713dc5700` |
+| `MCP_CREO_MechDog-0.123.0-seed-library.zip` | 672,554 | `8554cdfe9e972fd8d2f6c4fca9cf55944c20f1b8b625d9f3d6a2e9499f880f3d` |
+| `MCP_CREO_MechDog-0.123.0-seed-library.zip.sha256` | 108 | `d8e1f74b7f01ec04bb0f75776053200fcff67f58c6ae3982e853262c2b92715b` |
+
+远端 API digest 与本地实算、两个 sidecar 文本内容三方一致；源码包 sidecar 记录 `81306dae…5632`（对应 `MCP_CREO_MechDog-0.123.0-source.zip`），种子包 sidecar 记录 `8554cdfe…0f3d`（对应 `MCP_CREO_MechDog-0.123.0-seed-library.zip`）。Release 正文只含两个 ZIP 的 64 位 SHA256 并声明摘要记在各自同名 sidecar 文件（`MCP_CREO_MechDog-0.123.0-source.zip.sha256` 与 `MCP_CREO_MechDog-0.123.0-seed-library.zip.sha256`）中，body 自证通过。
+
+发布提交 `a41b21b33a6b74abeee2a3d1e93ad845e16c838f` 在干净隔离 worktree（独立 `.venv`，`dirty=false`）上绑定 `tools/test_unit.py` 全量单测报告（`run_id=498806144e53413cab80817a6213e982`，源码指纹 `d51b900c62c3bf940d970c81edf386dea692e8cfb3b54a04cd24ea02afd2421f`，`source_file_count=1053`）共登记 6,259 项，22 项跳过，失败与错误均为 0（耗时 `455.343s`）；`CLEAN_TREE_SMOKE_MODULES` 5 套件解压冒烟在 `tools/package.py` 内实跑通过（1,429 文件）。本版为纯 Python / 文档 / Skill / CI MINOR 变更，无需重编 `creo_worker.exe`；接入 MIT 规范源 `wudahua/CrossCAD-IR@v1.1.2` 完成 M1（`CR-01`/`CR-02`/`CR-06`/`AG-01`，对拍 32/32 零偏差、L1 9/9、L2 7/7 全通过并接入 CI），同时合入 `FEAT-257` C00–C05 离线加固与 K01–K02 开发 Skill 更新。
+
+本段在 `main` 上回填；冻结源码包内的同版本段保持打包时点快照，不回改，已发布 Tag 与四附件不重传、不移动。
 
 ## v0.122.0
 
