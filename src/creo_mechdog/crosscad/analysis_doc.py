@@ -3074,6 +3074,8 @@ def _effective_checks_for_entry(
     for check in checks.values():
         if check.get("kind") == "region_selection":
             check["anchors"] = anchors.get(check.get("target_node_id"))
+            # Legacy envelopes round selected area to six decimals in mm².
+            check.setdefault("area_tolerance_mm2", 1e-6)
     return list(checks.values())
 
 
@@ -3427,6 +3429,7 @@ def verify_analysis_baseline(
     expected_model_id: str | None = None,
     expected_revision: int | None = None,
     expected_job_id: str | None = None,
+    source_evidence: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Compare a target measurement against the baseline and local checks in ``creo-analysis/1``."""
     payload = doc.get("payload") or {}
@@ -3437,6 +3440,15 @@ def verify_analysis_baseline(
     entry = docs[target_key]
     geometry_kind = _infer_doc_geometry_kind(entry)
     baseline = entry.get("baseline") if isinstance(entry.get("baseline"), Mapping) else None
+    if (
+        geometry_kind == "assembly"
+        and source_evidence is not None
+        and baseline
+        and baseline.get("inertia_com_kg_m2") is None
+    ):
+        from creo_mechdog.crosscad.reload_evidence import source_inertia
+
+        baseline = {**baseline, **source_inertia(entry, source_evidence)}
     gb = (
         creo_baseline_to_geometric(dict(baseline))
         if isinstance(baseline, Mapping) and is_finite_number(baseline.get("volume_m3"))

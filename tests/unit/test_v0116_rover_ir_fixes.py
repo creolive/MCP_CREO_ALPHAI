@@ -214,6 +214,26 @@ class Bug367MotorOffsetFaceAndTopLevelWarningsTests(unittest.TestCase):
             **extra,
         )
 
+    def test_first_boss_offset_and_declared_basis(self):
+        for offset in (0, -0.032, 0.032):
+            for rev in (False, True):
+                graph = self._motor_graph()
+                sketch, boss = graph["nodes"][-2:]
+                graph["nodes"] = [sketch, boss]
+                sketch["frame"]["origin"][2] = offset
+                sketch["ref"]["offset"] = offset
+                boss.update(depth=0.014, depth2=0.005, reversed=rev)
+                for basis in (None, "canonical_datum", "sketch_frame"):
+                    if basis:
+                        graph["extrude_direction_basis"] = basis
+                    op = compile_sw_graph(graph).operations[-1]
+                    self.assertEqual((op["depth"], op["depth2"]), (14, 5))
+                    positive = not rev if basis == "sketch_frame" else rev
+                    self.assertEqual(op["direction"], "positive" if positive else "negative")
+
+        explicit = self._motor_graph(extrude_direction_basis="canonical_datum")
+        self.assertEqual(compile_sw_graph(explicit).operations[-1]["direction"], "negative")
+
     def test_motor_zero_offset_flips_and_outward_offset_keeps(self) -> None:
         compiled = compile_sw_graph(self._motor_graph())
         ops = {op["label"]: op for op in compiled.operations}
