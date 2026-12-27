@@ -2143,6 +2143,7 @@ def _compile_node(
     gaps: list[dict[str, Any]],
     warnings: list[dict[str, Any]],
     skip_sw_datum_flip: bool = False,
+    catia_source: bool = False,
 ) -> tuple[list[dict[str, Any]], list[str], list[str]]:
     """Compile one validated SW graph node to Creo operation dicts."""
     node_id = str(node["id"])
@@ -2826,6 +2827,9 @@ def _compile_node(
             }
             if node.get("through") is True:
                 ext_op["depth_type"] = "through_all"
+                # CATIA point/axis holes can start on either face with an inward axis.
+                if catia_source:
+                    ext_op["into_material"] = True
             else:
                 ext_op["depth_type"] = "blind"
                 ext_op["depth"] = m_to_mm(node["depth"])
@@ -3644,7 +3648,9 @@ def compile_sw_graph(
         .lower()
     )
     skip_sw_datum_flip = (
-        (direction_basis == "sketch_frame") if direction_basis else effective_source_cad == "creo"
+        (direction_basis == "sketch_frame")
+        if direction_basis
+        else effective_source_cad in ("creo", "catia")
     )
 
     errors = list(profile_report.errors)
@@ -3793,6 +3799,7 @@ def compile_sw_graph(
                             gaps=gaps,
                             warnings=warnings,
                             skip_sw_datum_flip=skip_sw_datum_flip,
+                            catia_source=effective_source_cad == "catia",
                         )
                         node_gaps = gaps[gap_before:]
                         if node_gaps:
@@ -3842,6 +3849,7 @@ def compile_sw_graph(
                 gaps=gaps,
                 warnings=warnings,
                 skip_sw_datum_flip=skip_sw_datum_flip,
+                catia_source=effective_source_cad == "catia",
             )
             node_gaps = gaps[gap_before:]
             if node_gaps:

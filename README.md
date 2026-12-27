@@ -1,8 +1,19 @@
-# MCP_CREO_MechDog 0.124.0
+# MCP_CREO_MechDog 0.125.0
 
-![version](https://img.shields.io/badge/version-0.124.0-blue) ![license](https://img.shields.io/badge/license-MIT-green) ![platform](https://img.shields.io/badge/platform-Windows%20x64-lightgrey) ![python](https://img.shields.io/badge/python-3.12%2B-blue) ![Creo](https://img.shields.io/badge/Creo-9%20%2F%2010%20%2F%2012-orange) ![MCP](https://img.shields.io/badge/MCP-stdio-purple)
+![version](https://img.shields.io/badge/version-0.125.0-blue) ![license](https://img.shields.io/badge/license-MIT-green) ![platform](https://img.shields.io/badge/platform-Windows%20x64-lightgrey) ![python](https://img.shields.io/badge/python-3.12%2B-blue) ![Creo](https://img.shields.io/badge/Creo-9%20%2F%2010%20%2F%2012-orange) ![MCP](https://img.shields.io/badge/MCP-stdio-purple)
 
-当前正式版 **0.124.0**（2026-12-27 MINOR，公开工具 130 / 默认 compact 20，内置种子 12 枚，内置工程配方 15 篇，**纯 Python / 文档 / 测试变更，无需重编 `creo_worker.exe`**）。完成 CrossCAD-IR 阶段二（M2 Profile `1.2` 批：`CR-05` + `CR-03` + `CR-04` + `CR-07`）：`CR-05` 全面拉齐 `crosscad-ir/1.2` 规则（缺失 `extrude_direction_basis` 无条件报 `MISSING_EXTRUDE_DIRECTION_BASIS`、严禁静默补齐，`face_index`/`edge_indices`/`edge_conditions`/`select_all_edges` 统一报 `TOPOLOGY_INDEX_IN_EXCHANGE`，对拍扩至 36/36 零偏差）；`CR-03` 落地 `extensions_used`/`extensions_required` 完整语义（未声明拒收 `EXTENSION_UNDECLARED`、非必需异构扩展忽略并带路径告警 `EXTENSION_IGNORED:<ns>`、必需异构扩展离线拒收 `EXTENSION_REQUIRED_UNSUPPORTED`）；`CR-04` 实现导出器按需声明 `extensions_used`/`extensions_required`、`1.2` 零件/装配显式写 `extrude_direction_basis="sketch_frame"`、落盘前强制 `crosscad_ir.validate()` 自检及默认 `1.0` 导出闸门；`CR-07` 在 `creo_server_info` 新增 `crosscad` 能力声明块（`conformance_level="L2"`）。开放台账维持 **3** 项（2 项 PTC SDK 硬边界保留项 `FEAT-123`/`FEAT-032` + 1 项部分交付项 `FEAT-257`，待独立机器 B / SW 消费端跨端复核）。[版本说明](docs/release-notes/RELEASE_NOTES_0.124.0.md) · [发布记录](docs/validation/RELEASE-0.124.0.md) · [GitHub Release](https://github.com/wudahua/MCP_CREO_MechDog/releases/tag/v0.124.0) · [上一版 0.123.0](docs/release-notes/RELEASE_NOTES_0.123.0.md)
+## 实机建模展示
+
+下面三件零件由本服务在 **Creo Parametric 10.0.0.0** 中建模、保存并重新打开。点击图片查看原图，点击名称查看建模输入。
+
+| [阶梯轴](examples/turned_part.json) | [L 形支架](examples/bracket.json) | [带孔圆角板](https://github.com/wudahua/CrossCAD-IR/blob/v1.1.2/conformance/valid/core/dual_verified_plate.json) |
+| :---: | :---: | :---: |
+| [![带环槽和双孔的阶梯轴](docs/images/turned_part.jpg)](docs/images/turned_part.jpg) | [![带竖直凸台的 L 形支架](docs/images/bracket.jpg)](docs/images/bracket.jpg) | [![带偏心通孔和单角圆角的安装板](docs/images/dual_verified_plate.jpg)](docs/images/dual_verified_plate.jpg) |
+| 旋转截面成轴，钻两个孔，再切出环槽。<br>轴长 **30 mm** · 体积 **6,324.03 mm³** | 先拉伸 L 形底座，再在一端加高。<br>总高 **25 mm** · 体积 **10,600 mm³** | 从 CATIA 来源特征图重建，开 Ø10 mm 通孔并倒 R3 圆角。<br>板厚 **20 mm** · 体积 **94,390.58 mm³** |
+
+[CrossCAD-IR 跨 CAD 规范](https://github.com/wudahua/CrossCAD-IR) · [实机互通能力矩阵](https://github.com/wudahua/CrossCAD-IR#实机互通能力矩阵由-evidence-自动生成)
+
+当前正式版 **0.125.0**（2026-12-27 MINOR，公开工具 130 / 默认 compact 20，内置种子 12 枚，内置工程配方 15 篇，无需重编 `creo_worker.exe`）。CrossCAD-IR M3（`CR-09`、`CR-08`）支持 CATIA 来源方向解析和点轴通孔，新增 L3 证据生成器。Creo 10 实机 7 个夹具均通过保存重载和六项几何比较。服务声明保持 L2。[版本说明](docs/release-notes/RELEASE_NOTES_0.125.0.md) · [发布记录](docs/validation/RELEASE-0.125.0.md) · [GitHub Release](https://github.com/wudahua/MCP_CREO_MechDog/releases/tag/v0.125.0) · [上一版 0.124.0](docs/release-notes/RELEASE_NOTES_0.124.0.md)
 
 > 让 AI 客户端通过 MCP，直接在 Creo Parametric 里创建**原生可编辑的参数化特征**——不是导出死网格，也不是脚本录屏模拟。
 

@@ -33,7 +33,9 @@
 
 ## 版本约定
 
-当前版本为 0.124.0（2026-12-27 MINOR，公开工具 130 / 默认 compact 20，内置种子 12 枚，内置配方 15 篇，纯 Python / 文档 / 测试变更，无需重编 `creo_worker.exe`）。完成 CrossCAD-IR 阶段二（M2 Profile `1.2` 批：`CR-05` 全面拉齐 `crosscad-ir/1.2` `MISSING_EXTRUDE_DIRECTION_BASIS` 与 `TOPOLOGY_INDEX_IN_EXCHANGE` 规则并对拍 36/36 零偏差、`CR-03` 落地 `extensions_used`/`extensions_required` 完整离线处理与告警、`CR-04` 实现导出器按需扩展声明与写盘前 `crosscad_ir.validate()` 强制自检及默认 `1.0` 闸门、`CR-07` 在 `creo_server_info` 新增 `crosscad` L2 能力声明）。版本说明与证据见[版本说明](../release-notes/RELEASE_NOTES_0.124.0.md)与[发布记录](../validation/RELEASE-0.124.0.md)。
+当前版本为 0.125.0（2026-12-27 MINOR，公开工具 130 / 默认 compact 20，内置种子 12 枚，内置工程配方 15 篇，无需重编 `creo_worker.exe`）。CrossCAD-IR M3（`CR-09`、`CR-08`）支持 CATIA 来源方向解析和点轴通孔，新增 L3 证据生成器。Creo 10 实机 7 个夹具均通过保存重载和六项几何比较。服务声明保持 L2。见[版本说明](../release-notes/RELEASE_NOTES_0.125.0.md)与[发布记录](../validation/RELEASE-0.125.0.md)。
+
+此前的 0.124.0（2026-12-27 MINOR，公开工具 130 / 默认 compact 20，内置种子 12 枚，内置配方 15 篇，纯 Python / 文档 / 测试变更，无需重编 `creo_worker.exe`）。完成 CrossCAD-IR 阶段二（M2 Profile `1.2` 批：`CR-05` 全面拉齐 `crosscad-ir/1.2` `MISSING_EXTRUDE_DIRECTION_BASIS` 与 `TOPOLOGY_INDEX_IN_EXCHANGE` 规则并对拍 36/36 零偏差、`CR-03` 落地 `extensions_used`/`extensions_required` 完整离线处理与告警、`CR-04` 实现导出器按需扩展声明与写盘前 `crosscad_ir.validate()` 强制自检及默认 `1.0` 闸门、`CR-07` 在 `creo_server_info` 新增 `crosscad` L2 能力声明）。版本说明与证据见[版本说明](../release-notes/RELEASE_NOTES_0.124.0.md)与[发布记录](../validation/RELEASE-0.124.0.md)。
 
 此前的 0.123.0（2026-12-27 MINOR，公开工具 130 / 默认 compact 20，内置种子 12 枚，内置配方 15 篇，纯 Python / 文档 / Skill / CI 变更，无需重编 `creo_worker.exe`）。接入跨软件规范唯一事实源 `wudahua/CrossCAD-IR@v1.1.2`（MIT）完成 M1 改造（`CR-01` 文档重定向与 `check_doc_drift.py` 对齐门禁、`CR-02` `crosscad_ir.validate()` 双阶段接入与 `tools/crosscad_parity_check.py` 32/32 零偏差对拍、`CR-06` 离线 `conformance-adapter` L1 9/9 + L2 7/7 CI 门禁、`AG-01` 规则），并合并 `FEAT-257` 离线互操作加固（C00–C05 显式布尔重载与作业/修订强绑定、断线连续 `running` 防重提、选区独立重开截面测量、双向 `interior_point`/方向统一、`run_analysis_file` 整装单文件入口与 K01–K02 开发 Skill 更新）。版本说明与证据见[版本说明](../release-notes/RELEASE_NOTES_0.123.0.md)与[发布记录](../validation/RELEASE-0.123.0.md)。
 

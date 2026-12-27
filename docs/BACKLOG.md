@@ -1,6 +1,6 @@
 # 统一开发台账（按功能域）
 
-最新正式版 **0.124.0**（2026-12-27 MINOR，公开工具 130 / 默认 compact 20，内置种子 12 枚，内置工程配方 15 篇，**纯 Python / 文档 / 测试变更，无需重编 `creo_worker.exe`**）。完成 CrossCAD-IR 阶段二（M2 Profile `1.2` 批：`CR-05` + `CR-03` + `CR-04` + `CR-07`）：`CR-05` 全面拉齐 `crosscad-ir/1.2` 规则（缺失 `extrude_direction_basis` 稳定报 `MISSING_EXTRUDE_DIRECTION_BASIS`、严禁静默补齐，拓扑下标键统一报 `TOPOLOGY_INDEX_IN_EXCHANGE`，对拍扩至 36/36 零偏差）；`CR-03` 落地 `extensions_used`/`extensions_required` 语义（`EXTENSION_UNDECLARED` / `EXTENSION_IGNORED:<ns>` / `EXTENSION_REQUIRED_UNSUPPORTED`）；`CR-04` 实现导出器按需扩展声明、`1.2` 显式写 `extrude_direction_basis="sketch_frame"`、写盘前强制 `crosscad_ir.validate()` 自检与默认 `1.0` 导出闸门；`CR-07` 在 `creo_server_info` 新增 `crosscad` 能力声明（`conformance_level="L2"`）。开放台账维持 **3** 项（2 项受 PTC SDK 硬边界阻塞的保留项 `FEAT-123`、`FEAT-032`，以及 1 项部分交付项 `FEAT-257`，待独立机器 B / SW 消费端跨端复核）。历史交付详情见[完成档案](BACKLOG_COMPLETED.md)。
+最新正式版 **0.125.0**（2026-12-27 MINOR，公开工具 130 / 默认 compact 20，内置种子 12 枚，内置工程配方 15 篇，无需重编 `creo_worker.exe`）。CrossCAD-IR M3（`CR-09`、`CR-08`）支持 CATIA 来源方向解析和点轴通孔，新增 L3 证据生成器。Creo 10 实机 7 个夹具均通过保存重载和六项几何比较。服务声明保持 L2。开放台账维持 **3** 项（`FEAT-123`、`FEAT-032`、`FEAT-257`）。历史交付见[完成档案](BACKLOG_COMPLETED.md)。
 
 ## 使用与计数
 
@@ -64,6 +64,8 @@
 | FEAT-257 | P1 | 已交付 0.121.0（阶段 4B 改参）与 0.123.0（C00–C05 离线回执/选区取证/装配恢复与桥接联检）；独立机器 B / SW 消费端跨端复核未排期 | 0.123.0（部分交付） | `0.119.0` 交付阶段 3B/4B/4C；`0.120.0` 交付 3 项 C++ 原生缺口与挖掘机 5/5 零件 + 79/79 实例总装验收；`0.121.0` 扩展阶段 4B Fail-Closed 参数联动（双侧拉伸/圆角倒角/阵列/草图驱动尺寸，Creo 10 实机 4/4 通过且恢复误差 `0.0 mm³`）；`0.123.0` 合并 C00–C05 离线硬核验（显式布尔重载与作业/修订强绑定、断线连续 `running` 防重提、选区独立重开截面测量、双向 `interior_point`/方向统一、`run_analysis_file` 整装单文件入口）及 K01–K02 开发 Skill 更新；待独立机器 B / SW 消费端跨端实机复核。 |
 
 ## 近期动态
+
+- 2026-12-27（v0.125.0）：CrossCAD-IR M3（`CR-09`、`CR-08`）支持 CATIA 来源方向解析和点轴通孔，新增 L3 证据生成器。Creo 10 实机 7 个夹具均通过保存重载和六项几何比较。服务声明保持 L2。`FEAT-257` 仍待独立机器 B / SW 消费端复核。
 
 - 2026-12-27（v0.124.0）：纯 Python / 文档 / 测试 MINOR 发布（无需重编 `creo_worker.exe`，零 SW 调用）。完成 CrossCAD-IR 阶段二（M2 Profile `1.2` 批，基于当前最新已发布契约标签 `wudahua/CrossCAD-IR@v1.1.2` 内置 `profile-1.2.0.json`，待上游发布 `v1.2.0` 标签后一行升锁即可）：`CR-05` 全面拉齐 `crosscad-ir/1.2` 规则（缺失 `extrude_direction_basis` 无论实体或曲面图一律报 `MISSING_EXTRUDE_DIRECTION_BASIS` 且禁止静默补齐，四类拓扑下标键统一报 `TOPOLOGY_INDEX_IN_EXCHANGE`，`tools/crosscad_parity_check.py` 扩至 36/36 零偏差、L1 9/9、L2 7/7）；`CR-03` 落地 `extensions_used`/`extensions_required` 扩展机制（未声明报 `EXTENSION_UNDECLARED`、非必需异构命名空间忽略并在顶层 `warnings` 输出 `EXTENSION_IGNORED:<ns>` 与具体键路径、必需异构命名空间离线拒收 `EXTENSION_REQUIRED_UNSUPPORTED` 且 `native_called=false`、`creo` 命名空间正常放行）；`CR-04` 在 `exporter.py` 落地按需 `extensions_used`/`extensions_required` 声明、`1.2` 零件/装配显式写 `extrude_direction_basis="sketch_frame"`、落盘前强制 `crosscad_ir.validate()` 自检（不通过报 `GAP_EXPORT_CONTRACT_INVALID` 拒写）并保持默认 `crosscad-ir/1.0` 导出闸门；`CR-07` 在 `creo_server_info()` 新增 `crosscad` 能力块（`conformance_level="L2"`、`profiles_supported=["1.2","1.1","1.0"]`、`export_default="1.0"`、`extensions_namespace="creo"`）。
 
