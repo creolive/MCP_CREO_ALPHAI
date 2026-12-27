@@ -1,19 +1,21 @@
-# MCP_CREO_MechDog 0.125.0
+# MCP_CREO_MechDog 0.125.1
 
-![version](https://img.shields.io/badge/version-0.125.0-blue) ![license](https://img.shields.io/badge/license-MIT-green) ![platform](https://img.shields.io/badge/platform-Windows%20x64-lightgrey) ![python](https://img.shields.io/badge/python-3.12%2B-blue) ![Creo](https://img.shields.io/badge/Creo-9%20%2F%2010%20%2F%2012-orange) ![MCP](https://img.shields.io/badge/MCP-stdio-purple)
+![version](https://img.shields.io/badge/version-0.125.1-blue) ![license](https://img.shields.io/badge/license-MIT-green) ![platform](https://img.shields.io/badge/platform-Windows%20x64-lightgrey) ![python](https://img.shields.io/badge/python-3.12%2B-blue) ![Creo](https://img.shields.io/badge/Creo-9%20%2F%2010%20%2F%2012-orange) ![MCP](https://img.shields.io/badge/MCP-stdio-purple)
 
 ## 实机建模展示
 
-下面三件零件由本服务在 **Creo Parametric 10.0.0.0** 中建模、保存并重新打开。点击图片查看原图，点击名称查看建模输入。
+以下装配体由本服务在 **Creo Parametric 10.0.0.0** 中建模并按零件分色。点击图片可查看 Creo 实机原图。
 
-| [阶梯轴](examples/turned_part.json) | [L 形支架](examples/bracket.json) | [带孔圆角板](https://github.com/wudahua/CrossCAD-IR/blob/v1.1.2/conformance/valid/core/dual_verified_plate.json) |
+| 五缸星形活塞机构 | 双链轮滚子链传动 | 行星齿轮组 |
 | :---: | :---: | :---: |
-| [![带环槽和双孔的阶梯轴](docs/images/turned_part.jpg)](docs/images/turned_part.jpg) | [![带竖直凸台的 L 形支架](docs/images/bracket.jpg)](docs/images/bracket.jpg) | [![带偏心通孔和单角圆角的安装板](docs/images/dual_verified_plate.jpg)](docs/images/dual_verified_plate.jpg) |
-| 旋转截面成轴，钻两个孔，再切出环槽。<br>轴长 **30 mm** · 体积 **6,324.03 mm³** | 先拉伸 L 形底座，再在一端加高。<br>总高 **25 mm** · 体积 **10,600 mm³** | 从 CATIA 来源特征图重建，开 Ø10 mm 通孔并倒 R3 圆角。<br>板厚 **20 mm** · 体积 **94,390.58 mm³** |
+| [![五组气缸呈星形分布，金色活塞通过青色连杆连接中心盘](docs/images/radial_five.jpg)](docs/images/radial_five.jpg) | [![红色外链板和深色内链板绕过两只不同颜色的链轮](docs/images/roller_chain.jpg)](docs/images/roller_chain.jpg) | [![三只青色行星轮位于金色太阳轮和深蓝色内齿圈之间](docs/images/planetary_gearset.jpg)](docs/images/planetary_gearset.jpg) |
+| **16 种零件 · 113 个实例**<br>五组气缸相隔 72°，每缸配 7 片散热片。 | **9 种零件 · 116 个实例**<br>两只 12 齿链轮由 24 节滚子链连接，节距 20 mm。 | **8 种零件 · 25 个实例**<br>18 齿太阳轮、3 只行星轮与 54 齿内齿圈配合。 |
+
+三套装配均已保存并重新打开，逐件核对了颜色。Creo 精确干涉检查在图示姿态下均为 **0 处干涉**，未验证完整运动行程。
 
 [CrossCAD-IR 跨 CAD 规范](https://github.com/wudahua/CrossCAD-IR) · [实机互通能力矩阵](https://github.com/wudahua/CrossCAD-IR#实机互通能力矩阵由-evidence-自动生成)
 
-当前正式版 **0.125.0**（2026-12-27 MINOR，公开工具 130 / 默认 compact 20，内置种子 12 枚，内置工程配方 15 篇，无需重编 `creo_worker.exe`）。CrossCAD-IR M3（`CR-09`、`CR-08`）支持 CATIA 来源方向解析和点轴通孔，新增 L3 证据生成器。Creo 10 实机 7 个夹具均通过保存重载和六项几何比较。服务声明保持 L2。[版本说明](docs/release-notes/RELEASE_NOTES_0.125.0.md) · [发布记录](docs/validation/RELEASE-0.125.0.md) · [GitHub Release](https://github.com/wudahua/MCP_CREO_MechDog/releases/tag/v0.125.0) · [上一版 0.124.0](docs/release-notes/RELEASE_NOTES_0.124.0.md)
+当前正式版 **0.125.1**（2026-12-27 PATCH，公开工具 130 / 默认 compact 20，内置种子 12 枚，内置工程配方 15 篇，无需重编 `creo_worker.exe`）。本版更新了上方三套装配展示，源码包内也可直接查看原图。[版本说明](docs/release-notes/RELEASE_NOTES_0.125.1.md) · [发布记录](docs/validation/RELEASE-0.125.1.md) · [GitHub Release](https://github.com/wudahua/MCP_CREO_MechDog/releases/tag/v0.125.1) · [上一版 0.125.0](docs/release-notes/RELEASE_NOTES_0.125.0.md)
 
 > 让 AI 客户端通过 MCP，直接在 Creo Parametric 里创建**原生可编辑的参数化特征**——不是导出死网格，也不是脚本录屏模拟。
 
