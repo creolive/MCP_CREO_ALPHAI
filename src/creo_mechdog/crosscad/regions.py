@@ -437,6 +437,8 @@ def profile_has_overlapping_regions(profile: list[dict[str, Any]]) -> bool:
 def _is_interior_anchor(anchor: Any) -> bool:
     if not isinstance(anchor, dict):
         return False
+    if any(k in anchor for k in ("interior_point", "interior_point_3d", "point_2d", "point_3d")):
+        return True
     if "center" in anchor and "edge_count" in anchor and "perimeter" in anchor:
         return False
     return any(k in anchor for k in ("point_2d", "point_3d", "near"))
@@ -466,6 +468,14 @@ def _resolve_anchor_point_2d_mm(
     origin, u, v = frame
     normal = vec_cross(u, v)
     _validate_anchor_frame(anchor.get("sketch_frame"), frame)
+    if anchor.get("unit", "m") != "m" or anchor.get("units", "m") != "m":
+        raise ValueError("region coordinates must be in meters")
+    anchor = dict(anchor)
+    for alias, key in (("interior_point", "point_2d"), ("interior_point_3d", "point_3d")):
+        if alias in anchor:
+            if key in anchor and anchor[key] != anchor[alias]:
+                raise ValueError("conflicting region interior points")
+            anchor[key] = anchor[alias]
 
     pt_from_2d: complex | None = None
     if "point_2d" in anchor and anchor["point_2d"] is not None:
@@ -569,6 +579,15 @@ def select_regions(
             min_d = min(_cell_min_boundary_distance(z, c) for c in cells)
             if min_d <= BOUNDARY_EPS:
                 raise ValueError("region anchor point lies on or too close to sketch boundary")
+            clearance = anchor.get("min_clearance", 0)
+            if (
+                not is_finite_number(clearance)
+                or clearance < 0
+                or min_d + BOUNDARY_EPS < clearance * 1000
+            ):
+                raise ValueError("invalid or insufficient region clearance")
+            if "excluded_regions" in anchor and not isinstance(anchor["excluded_regions"], list):
+                raise ValueError("excluded_regions must be an array")
             hits = [i for i, c in enumerate(cells) if _cell_contains_strictly(z, c)]
             if len(hits) != 1:
                 raise ValueError("region anchor matched zero or multiple regions")
@@ -643,3 +662,84 @@ def select_regions(
     primitives = [e.primitive() for e in boundary]
     primitives.sort(key=_canonical_primitive_key)
     return primitives
+
+
+def measure_reopened_regions(entry, check, inspection):
+    """Use only independent reopened section cells in sketch-local mm.
+
+    Each target region supplies its own closed profile and selection state.
+    Area tolerance must come from the approved check, never the measurement.
+    """
+    sections = inspection.get("reopened_sections")
+    if not isinstance(sections, dict):
+        return
+    section = sections.get(check.get("target_node_id"))
+    anchors = check.get("anchors")
+    if not isinstance(section, dict) or not anchors or not section.get("entity_ref"):
+        return
+    if (
+        not inspection.get("target_model_id")
+        or not inspection.get("target_revision")
+        or section.get("model_id") != inspection["target_model_id"]
+        or section.get("revision") != inspection["target_revision"]
+        or section.get("source") != "reopened_feature_section"
+    ):
+        return
+    try:
+        rows = section["regions"]
+        if not rows or any(type(r["selected"]) is not bool for r in rows):
+            return
+        cells = []
+        for row in rows:
+            group, _, _ = _analyze_components(row["profile_m"])
+            if len(group) != 1:
+                return
+            cells.append(group[0])
+        selected = {i for i, row in enumerate(rows) if row["selected"]}
+        area = sum(cells[i].area_mm2 for i in selected)
+        entry["measured"] = {
+            "selected_region_count": len(selected),
+            "selected_area_mm2": area,
+            "entity_ref": section["entity_ref"],
+            "source": section["source"],
+            "revision": section["revision"],
+            "probes": [],
+        }
+        expected = entry["expected"]
+        hits = {True: set(), False: set()}
+        for a in anchors:
+            for point, want in [(a, True)] + [(x, False) for x in a.get("excluded_regions", [])]:
+                z = _resolve_anchor_point_2d_mm(point, section["frame_mm"])
+                matches = [i for i, cell in enumerate(cells) if _cell_contains_strictly(z, cell)]
+                if (
+                    len(matches) != 1
+                    or _cell_min_boundary_distance(z, cells[matches[0]]) <= BOUNDARY_EPS
+                ):
+                    return
+                idx = matches[0]
+                entry["measured"]["probes"].append(
+                    {"uv_mm": [z.real, z.imag], "selected": idx in selected}
+                )
+                if (idx in selected) != want:
+                    entry.update(status="FAIL", reason="REGION_POSITION_MISMATCH")
+                    return
+                hits[want].add(idx)
+        entry["measured"]["excluded_region_count"] = len(hits[False])
+        if len(hits[False]) != expected["excluded_region_count"]:
+            return
+        if selected != hits[True] or len(selected) != expected["selected_region_count"]:
+            entry.update(status="FAIL", reason="REGION_COUNT_MISMATCH")
+            return
+        if "selected_area_mm2" in expected:
+            tol = check.get("area_tolerance_mm2")
+            entry["delta"] = {"area_mm2": area - expected["selected_area_mm2"]}
+            if not is_finite_number(tol) or tol < 0:
+                entry["reason"] = "AREA_TOLERANCE_UNSET"
+                return
+            entry["area_tolerance_mm2"] = tol
+            if abs(entry["delta"]["area_mm2"]) > tol:
+                entry.update(status="FAIL", reason="REGION_AREA_MISMATCH")
+                return
+        entry.update(status="PASS", reason=None)
+    except (ValueError, TypeError, KeyError, IndexError, AttributeError, ArithmeticError):
+        entry["reason"] = "INVALID_TARGET_SECTION"

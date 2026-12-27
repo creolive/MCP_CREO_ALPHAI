@@ -775,6 +775,7 @@ class BatchO3AnalysisEnvelopeTests(unittest.IsolatedAsyncioTestCase):
                 "edges": [{}] * 14,
             },
         }
+        ok_meas.update(status="succeeded", job_id="j", model_id="m", revision=1)
         self.assertEqual(verify_analysis_baseline(doc, ok_meas)["status"], "geometry_verified")
         bad_meas = json.loads(json.dumps(ok_meas))
         bad_meas["mass_properties"]["center_of_volume_mm"][0] = 0.7938876306540306
@@ -1246,6 +1247,13 @@ class OfflineVerifyAndAssemblyPlanTests(unittest.IsolatedAsyncioTestCase):
             rc = crosscad_cli_main(
                 ["verify", str(an_path), "--measurement", str(meas_path), "--out", str(out_path)]
             )
+            self.assertEqual(rc, 1)
+            self.assertEqual(json.loads(out_path.read_text("utf8"))["status"], "built_unverified")
+            ok_meas.update(status="succeeded", job_id="j", model_id="m", revision=1)
+            meas_path.write_text(json.dumps(ok_meas), encoding="utf-8")
+            rc = crosscad_cli_main(
+                ["verify", str(an_path), "--measurement", str(meas_path), "--out", str(out_path)]
+            )
             self.assertEqual(rc, 0)
             rep = json.loads(out_path.read_text(encoding="utf-8"))
             self.assertEqual(rep["status"], "geometry_verified")
@@ -1253,6 +1261,9 @@ class OfflineVerifyAndAssemblyPlanTests(unittest.IsolatedAsyncioTestCase):
 
             # Separate --measurement + --inspection bundle + job receipt unwrap
             job_mp = {
+                "job_id": "j",
+                "model_id": "m",
+                "revision": 1,
                 "status": "succeeded",
                 "result": {
                     "saved_file_reloaded_and_verified": True,
@@ -1391,6 +1402,7 @@ class OfflineVerifyAndAssemblyPlanTests(unittest.IsolatedAsyncioTestCase):
             ),
         ]
         for mocked_ret, exp_status, exp_reason in cases:
+            mocked_ret.update(model_id="m", revision=1)
             with patch(
                 "creo_mechdog.server.invoke",
                 new_callable=AsyncMock,

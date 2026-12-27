@@ -2611,22 +2611,13 @@ def evaluate_local_checks(
                     entry["status"] = "FAIL"
                     entry["reason"] = "INSTANCE_COUNT_MISMATCH"
         elif kind == "region_selection":
-            healthy = insp.get("healthy")
-            has_solid = insp.get("has_solid")
-            if healthy is True and has_solid is True:
-                entry["measured"] = {
-                    "healthy": True,
-                    "has_solid": True,
-                    "note": "verified_via_3d_overall_volume_cg_bbox_inertia",
-                }
-                entry["status"] = "PASS"
-                entry["reason"] = None
-            elif healthy is False:
-                entry["measured"] = {"healthy": False, "has_solid": has_solid}
-                entry["status"] = "FAIL"
-                entry["reason"] = "MODEL_UNHEALTHY"
+            from creo_mechdog.crosscad.regions import measure_reopened_regions
+
+            entry["reason"] = "TARGET_SECTION_MISSING"
+            if insp.get("healthy") is False:
+                entry.update(status="FAIL", reason="MODEL_UNHEALTHY")
             else:
-                entry["reason"] = "INSPECTION_HEALTH_MISSING"
+                measure_reopened_regions(entry, chk, insp)
         else:
             entry["reason"] = f"UNSUPPORTED_CHECK_KIND:{kind}"
 
@@ -2739,13 +2730,26 @@ def _extract_surface_metrics(
 def _effective_checks_for_entry(
     entry: Mapping[str, Any], geometry_kind: str
 ) -> list[dict[str, Any]]:
-    stored = entry.get("checks")
-    if isinstance(stored, list) and stored:
-        return list(stored)
     graph = (entry.get("ir") or {}).get("graph") if isinstance(entry.get("ir"), Mapping) else None
     baseline = entry.get("baseline") if isinstance(entry.get("baseline"), Mapping) else None
     fmap = entry.get("feature_map") if isinstance(entry.get("feature_map"), list) else None
-    return _build_local_checks(graph, baseline, fmap, geometry_kind=geometry_kind)
+    derived = _build_local_checks(graph, baseline, fmap, geometry_kind=geometry_kind)
+    # Re-derive every mandatory check even if only one check was stripped.
+    checks = {x["check_id"]: dict(x) for x in derived}
+    for x in entry.get("checks") or []:
+        if not isinstance(x, Mapping):
+            continue
+        key = x.get("check_id")
+        checks[key] = {**x, **checks.get(key, {})}
+    anchors = {
+        n.get("id"): n.get("region_anchors")
+        for n in (graph or {}).get("nodes", [])
+        if isinstance(n, Mapping)
+    }
+    for check in checks.values():
+        if check.get("kind") == "region_selection":
+            check["anchors"] = anchors.get(check.get("target_node_id"))
+    return list(checks.values())
 
 
 def build_verification_report(
@@ -2836,6 +2840,7 @@ def _evaluate_unified_verification(
     expected_job_id: str | None,
     approximation_used: bool,
     compact: bool,
+    payload_sha256: str | None = None,
 ) -> dict[str, Any]:
     mates_state = "not_requested" if geometry_kind != "assembly" else "unverified"
     is_receipt = isinstance(measurement, Mapping) and (
@@ -2897,42 +2902,45 @@ def _evaluate_unified_verification(
         )
         else measurement
     )
-    if saved_reloaded is None:
-        if (
-            inner.get("saved_file_reloaded_and_verified") is False
-            or measurement.get("saved_file_reloaded_and_verified") is False
-        ):
-            eff_saved_reloaded = False
-        else:
-            eff_saved_reloaded = (
-                inner.get("saved_file_reloaded_and_verified") is True
-                or measurement.get("saved_file_reloaded_and_verified") is True
-            )
-    else:
-        eff_saved_reloaded = bool(saved_reloaded)
+    nested = measurement.get("result")
+    sources = [measurement, nested] if isinstance(nested, Mapping) else [measurement]
+    flag = "saved_file_reloaded_and_verified"
+    flags = [x[flag] for x in sources if flag in x]
+    eff_saved_reloaded = (
+        bool(flags)
+        and all(v is True for v in flags)
+        and (saved_reloaded is None or saved_reloaded is True)
+    )
+    eff_saved_reloaded = eff_saved_reloaded and (
+        job_status == "succeeded"
+        and isinstance(actual_job_id, str)
+        and bool(actual_job_id.strip())
+        and isinstance(actual_model_id, str)
+        and bool(actual_model_id.strip())
+        and type(actual_revision) is int
+        and actual_revision > 0
+        and all(x.get("doc_key", doc_key) == doc_key for x in sources)
+        and all(
+            x.get(k, measurement.get(k)) == measurement.get(k)
+            for x in sources
+            for k in ("job_id", "model_id", "revision", "status")
+        )
+    )
 
     identity_mismatch: str | None = None
-    if (
-        expected_model_id is not None
-        and actual_model_id is not None
-        and actual_model_id != expected_model_id
+    if payload_sha256 and any(
+        x.get("payload_sha256", payload_sha256) != payload_sha256 for x in sources
     ):
+        identity_mismatch = "payload_sha256 mismatch"
+    elif expected_model_id is not None and actual_model_id != expected_model_id:
         identity_mismatch = (
             f"model_id mismatch: expected {expected_model_id}, got {actual_model_id}"
         )
-    elif (
-        expected_revision is not None
-        and actual_revision is not None
-        and actual_revision != expected_revision
-    ):
+    elif expected_revision is not None and actual_revision != expected_revision:
         identity_mismatch = (
             f"revision mismatch: expected {expected_revision}, got {actual_revision}"
         )
-    elif (
-        expected_job_id is not None
-        and actual_job_id is not None
-        and actual_job_id != expected_job_id
-    ):
+    elif expected_job_id is not None and actual_job_id != expected_job_id:
         identity_mismatch = f"job_id mismatch: expected {expected_job_id}, got {actual_job_id}"
 
     mp = inner.get("mass_properties") if isinstance(inner.get("mass_properties"), Mapping) else {}
@@ -2973,7 +2981,11 @@ def _evaluate_unified_verification(
                 gb, meas_obj, native_executed=native_executed, saved_reloaded=True
             )
     local_res = (
-        evaluate_local_checks(checks, dict(insp), dict(mp))
+        evaluate_local_checks(
+            checks,
+            {**insp, "target_model_id": actual_model_id, "target_revision": actual_revision},
+            dict(mp),
+        )
         if checks
         else {
             "checks": [],
@@ -2993,6 +3005,7 @@ def _evaluate_unified_verification(
         "doc_key": doc_key,
         "geometry_kind": geometry_kind,
         "embedded_baseline_present": has_baseline,
+        "payload_sha256": payload_sha256,
         "job_id": actual_job_id,
         "model_id": actual_model_id,
         "revision": actual_revision,
@@ -3052,6 +3065,8 @@ def _evaluate_unified_verification(
             "Run creo_get_mass_properties + creo_inspect_model and verify via "
             "'python -m creo_mechdog.crosscad verify'."
         )
+    elif geometry_kind == "assembly" and not local_missing:
+        out.update(status="built_unverified", reason="INSTANCE_REFERENCES_AND_POSES_REQUIRED")
     elif local_missing:
         out["status"] = "built_unverified"
         out["reason"] = "LOCAL_CHECK_EVIDENCE_MISSING"
@@ -3106,6 +3121,7 @@ def verify_analysis_baseline(
     approx_used = bool((entry.get("diagnostics") or {}).get("approximation_used"))
     return _evaluate_unified_verification(
         doc_key=target_key,
+        payload_sha256=canonical_payload_sha256(payload),
         geometry_kind=geometry_kind,
         baseline=baseline,
         gb=gb,
@@ -3131,6 +3147,7 @@ def _verify_gb_against_job_result(
     baseline: Mapping[str, Any] | None = None,
     checks: list[dict[str, Any]] | None = None,
     compact: bool = True,
+    payload_sha256: str | None = None,
     expected_model_id: str | None = None,
     expected_revision: int | None = None,
     expected_job_id: str | None = None,
@@ -3143,6 +3160,7 @@ def _verify_gb_against_job_result(
         baseline=baseline,
         gb=gb,
         checks=list(checks or []),
+        payload_sha256=payload_sha256,
         measurement=job_result if isinstance(job_result, Mapping) else {},
         saved_reloaded=None,
         native_executed=True,
@@ -3202,6 +3220,8 @@ def verify_embedded_baseline_from_job_result(
         job_result,
         doc_key=doc_key,
         kind=kind,
+        payload_sha256=analysis_meta.get("analysis_payload_sha256")
+        or analysis_meta.get("payload_sha256"),
         geometry_kind=gkind,
         baseline=baseline if isinstance(baseline, Mapping) else None,
         checks=checks,

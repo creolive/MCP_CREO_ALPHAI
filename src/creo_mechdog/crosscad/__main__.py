@@ -367,32 +367,27 @@ def main(argv: list[str] | None = None) -> int:
                 if (isinstance(receipt_obj, dict) and isinstance(receipt_obj.get("result"), dict))
                 else (receipt_obj or {})
             )
-            if isinstance(receipt_obj, dict):
-                for key in ("status", "job_id", "model_id", "revision"):
-                    if key in receipt_obj and key not in meas_bundle:
-                        meas_bundle[key] = receipt_obj[key]
-            explicit_reload = (
-                (
-                    isinstance(receipt_obj, dict)
-                    and receipt_obj.get("saved_file_reloaded_and_verified") is True
-                )
-                or inner_rec.get("saved_file_reloaded_and_verified") is True
-                or meas_obj.get("saved_file_reloaded_and_verified") is True
-                or inner_meas.get("saved_file_reloaded_and_verified") is True
+            evidence = [meas_obj, inner_meas, receipt_obj or {}, inner_rec]
+            if args.inspection is not None:
+                evidence.extend([insp_obj, inner_insp])
+            for key in ("status", "job_id", "model_id", "revision", "doc_key", "payload_sha256"):
+                values = [obj[key] for obj in evidence if key in obj]
+                if values and any(v != values[0] for v in values):
+                    raise ValueError(f"Conflicting evidence: {key}")
+                if values:
+                    meas_bundle[key] = values[0]
+            flag = "saved_file_reloaded_and_verified"
+            flags = [obj[flag] for obj in evidence if flag in obj]
+            saved_reloaded = (
+                not args.not_saved_reloaded
+                and bool(flags)
+                and all(v is True for v in flags)
+                and meas_bundle.get("status") == "succeeded"
+                and (receipt_obj is None or any(flag in obj for obj in (receipt_obj, inner_rec)))
+                and meas_bundle.get("payload_sha256", doc_obj["integrity"]["payload_sha256"])
+                == doc_obj["integrity"]["payload_sha256"]
             )
-            explicit_reload_false = (
-                args.not_saved_reloaded
-                or (
-                    isinstance(receipt_obj, dict)
-                    and receipt_obj.get("saved_file_reloaded_and_verified") is False
-                )
-                or inner_rec.get("saved_file_reloaded_and_verified") is False
-                or meas_obj.get("saved_file_reloaded_and_verified") is False
-                or inner_meas.get("saved_file_reloaded_and_verified") is False
-            )
-            saved_reloaded: bool = False if explicit_reload_false else explicit_reload
-            if saved_reloaded and "saved_file_reloaded_and_verified" not in meas_bundle:
-                meas_bundle["saved_file_reloaded_and_verified"] = True
+            meas_bundle[flag] = saved_reloaded
             verify_res = verify_analysis_baseline(
                 doc_obj,
                 meas_bundle,

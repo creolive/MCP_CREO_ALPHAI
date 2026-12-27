@@ -1204,6 +1204,18 @@ def validate_profile(
             message="source_cad must be a string when present.",
         )
 
+    for item, path in [(graph, "$")] + [
+        (n, f"$.nodes[{i}]")
+        for i, n in enumerate(graph["nodes"] if isinstance(graph.get("nodes"), list) else [])
+        if isinstance(n, dict)
+    ]:
+        if item.get("required_relations"):
+            _issue(
+                errors,
+                code="UNSUPPORTED_REQUIRED_RELATION",
+                path=path + ".required_relations",
+                message="Required relations cannot be preserved by this compiler.",
+            )
     basis = graph.get("extrude_direction_basis")
     if basis is not None and basis not in ("sketch_frame", "canonical_datum"):
         _issue(
@@ -1600,8 +1612,13 @@ def validate_profile(
                             message="region_anchors entry must be an object.",
                         )
                         continue
-                    is_interior = any(k in ra for k in ("point_2d", "point_3d", "near")) and not (
-                        "center" in ra and "edge_count" in ra and "perimeter" in ra
+                    is_interior = (
+                        any(
+                            k in ra
+                            for k in ("interior_point", "interior_point_3d", "point_2d", "point_3d")
+                        )
+                        or "near" in ra
+                        and not ("center" in ra and "edge_count" in ra and "perimeter" in ra)
                     )
                     if is_interior:
                         if "point_2d" in ra and ra["point_2d"] is not None:

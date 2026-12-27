@@ -35,6 +35,7 @@ from creo_mechdog.crosscad.assembly_map import (
 )
 from creo_mechdog.crosscad.assembly_runner import (
     CHECKPOINT_SCHEMA_VERSION,
+    run_analysis_file,
     run_staged_assembly_build,
 )
 from creo_mechdog.crosscad.baseline import (
@@ -138,6 +139,7 @@ __all__ = [
     "plan_creo_analysis_assembly_build",
     "resolve_graph_parameter_pointer",
     "resolve_rebuilt_parameter_target",
+    "run_analysis_file",
     "run_staged_assembly_build",
     "summarize_analysis_doc",
     "symmetric_eigen_3x3",

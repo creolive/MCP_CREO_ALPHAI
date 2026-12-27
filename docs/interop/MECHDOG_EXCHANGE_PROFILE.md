@@ -467,3 +467,12 @@
 - 在起始 XY 矩形沿正 Z 盲拉伸且第二草图位于其顶面时，验证原点是否严格在底面内且法向为负 Z。其余零锚点仍需明确验证。单向贯穿仅在已证实的棱柱端面或未指定方向时自动选边。
 - 小件的惯量分解按张量自身量级判断数值收敛。冻结验收容差不变。实机报告分列全样本、可编译子集和 SW 重新导出子集，复用输入不计为重新导出。
 - SW 联调要求空会话、新输出路径。只按完整路径关闭本次使用且没有待保存改动的文档。使用已配置可用模板的 SW 会话，不自动改写默认模板。
+
+## FEAT-257 单文件离线预检与回执核验
+
+在 Python 中使用 `from creo_mechdog.crosscad import run_analysis_file`。仅传文件路径时只读预检整棵树。传 `require_mates=True` 时拒绝延后配合。单件工具继续拒绝整装输入，公开工具数量不变。
+
+- 分步构建需要单独的 `checkpoint_path` 和显式的 `submit_part_fn`、`submit_assembly_fn`、`poll_job_fn` 回调。复用完成项必须提供 `verify_model_fn(model_id, revision)`。提交前写入意图，受理后仅查原作业。明确失败且 `native_called=false` 才可由调用方再次恢复，其他未知结果必须对账。每个检查点只允许一个编排进程写入。
+- 验收时传同一文件、检查点和按文档键索引的 `reopened_receipts`，不传执行回调。回执需要本次 job_id、model_id、正整数 revision、succeeded 状态及明确的布尔重开证据。重开组件使用稳定实例 ID 或唯一的模型身份和位姿匹配。独立快照映射可在注册项 `reopened_instances[实例路径]` 中记录 doc_key、model_id、revision、feature_id、snapshot_name。仅位置正确不能证明配合。
+- 图中内部点使用米，`interior_point`、`interior_point_3d` 与 `point_2d`、`point_3d` 对应，中心另存。显式 `extrude_direction_basis` 优先。未知必需关系 `required_relations` 在编译前拒收。
+- 选区测量读取目标 `inspection.reopened_sections[节点 ID]`。必须有来源 `reopened_feature_section`、entity_ref、model_id、revision、frame_mm（原点 mm、两个单位轴）和 regions。每个区域提供独立闭合的 profile_m 与布尔 selected。以目标轮廓检测包含和排除点并计算面积。若要求面积则还需约定检查项 area_tolerance_mm2。禁止用输入轮廓、健康标记、全局质量属性补齐缺失证据。此接口已做合成数据验证，尚无原生重开截面实测。
