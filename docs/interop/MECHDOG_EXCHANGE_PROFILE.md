@@ -473,7 +473,7 @@
 
 ### Exchange Profile 1.2.0 扩展（v0.122.0 交付）
 
-- **向后兼容策略**：新增 `crosscad-ir/1.2` schema 与 Profile `1.2.0`（共 **38** 个词表节点，`0.122.0` 发布版 C1 编译 **34/38**；开发分支 `FEAT-261` 新增受限 `mirror_body` 降级后当前 C1 达 **35/38**），`crosscad-ir/1.1` 继续接受显式 `profile_version="1.1.0"` 或默认 `"1.2.0"`，`crosscad-ir/1.0` 保持兼容（纯 MIT 净室实现，零 AGPL 依赖）。
+- **向后兼容策略**：新增 `crosscad-ir/1.2` schema 与 Profile `1.2.0`（共 **38** 个词表节点，`0.124.0` 及以前发布版 C1 编译 **34/38**，自 `0.125.0` 起 `FEAT-261` 新增受限 `mirror_body` 后 C1 达 **35/38**），`crosscad-ir/1.1` 继续接受显式 `profile_version="1.1.0"` 或默认 `"1.2.0"`，`crosscad-ir/1.0` 保持兼容（纯 MIT 净室实现，零 AGPL 依赖）。
 - **级联 `trim_surface`**：移除旧版 `BUG-115`“必须位于图末尾”限制，支持同图级联 `trim_surface → trim_surface → knit_surface → solidify/thicken`；编译器回溯前序裁剪边界校验新切面与保留点。级联仍仅限 XY 矩形 `surface_planar`/`surface_fill` 起始片及其平面裁剪（`surface_bodies` + `right`/`top` 基准面工具，或紧邻单片时直线工具）；目标为 `surface_sweep` 等自由曲面时保持 Fail-Closed，`BUG-373` 起精确区分「前序非草图候选不唯一」与「目标片类型超出 C1 平面裁剪子集」两类文案，并给出原生 `creo_execute_plan` 的 `surface_trim`（`target.kind='quilt_feature'`、`tool.kind='sketch'`/`'datum_plane'`/`'quilt_feature'`、`keep_near_point` mm 坐标）分阶段替代路线。
 - **节点 #37 `surface_cut`**：映射为原生 `solidify(mode="cut", reference={"kind": "quilt_feature", "label": surface}, side=...)`，支持可选 `side`（`positive`/`negative`/`flip`/`side1`/`side2`）或 `flip_side` 布尔值。
 - **节点 #38 `var_fillet`**：映射为原生 `round(variable_radii=..., references=..., transitions=..., propagate=...)`，支持 `control_points`/`radii`（每项正有限米制 `radius` + 二选一 `ratio ∈ [0,1]` 或 3D `point`）或 `start_radius` + `end_radius` 简写；边锚点继续执行 Fail-Closed 检查。
