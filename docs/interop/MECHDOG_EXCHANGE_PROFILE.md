@@ -221,7 +221,7 @@
   - `sweep.path`: 必须指向更早的 `sketch` / `sketch_3d` / `helix`，且不得与 `sweep.sketch` 相同。
   - `loft.profiles` / `surface_loft.profiles`: ≥2 个更早的 `sketch`。
   - `surface_revolve.sketch` 引用紧邻的 XY 草图，仅一条沿 +Y 且位于显式竖直轴右侧的直线。`axis` 使用局部 `x1,y1,x2,y2`，`angle` 缺省或 2π，不反转。
-  - `surface_sweep.sketch` 是 XY 原点圆，`path` 为另一更早的 XZ 草图，从原点沿 +Z 单线。开口恒截面，内嵌截面脱离草图关联，提示 `INLINE_SWEEP_SECTION`。
+  - `surface_sweep.sketch` 与 `path` 为两个互异且严格更早的 `sketch`。C1 支持两类子集（均无引导线、无扭转）：① `FEAT-233` 原点 XY 圆截面 + 从 `[0,0,0]` 沿 +Z 的单直线路径，提示 `INLINE_SWEEP_SECTION`；② `FEAT-260` 开放 `line`/`arc` 单链截面 + 任意正交平面内开放 `line`/`arc` 单链路径（截面草图平面须垂直于路径起点切向，截面坐标自动平移到路径起点并附 `profile_frame` 与 `trajectory_start="start"`，提示 `INLINE_OPEN_CHAIN_SWEEP_SECTION`）。两类截面均内嵌于原生 `sweep(mode="surface")` 并脱离草图关联。
   - `surface_fill.boundaries` 只有一个更早的 XY 矩形草图 ID，不合并、不成实体。
   - `surface_offset.surface` 引用唯一的矩形 `surface_planar` 或 `surface_fill`，`distance` 大于 0.00001 m。沿 +Z，`reversed=true` 时沿 −Z。独立重建平面并提示 `INDEPENDENT_PLANAR_OFFSET`，不保留偏移关联。
   - `trim_surface.trim_tool` 为更早的 XY 草图 ID，正 X 处沿 +Y 的直线贯穿唯一矩形面。`pick_points` 仅一个面内点，距边和切线均大于 0.01 mm。`keep_or_remove` 为 keep，禁止互裁、缝合及同计划下游操作。以当前 X 建裁剪平面，提示 `TRIM_TOOL_AS_DATUM`。
@@ -412,7 +412,7 @@
 ### 10.1 实现状态与 Profile 版本治理
 
 - `profile_version` 升级为 **`1.1.0` 草案（兼容 `1.0.0`）**，`ALLOWED_SCHEMA_VERSIONS` 为 **`{"0.8.0-mechdog-draft", "crosscad-ir/1.0", "crosscad-ir/1.1"}`**，`src/creo_mechdog/contracts/mapping_matrix.json` 扩展至 **36 节点词表**（1.0.0 原 32 项不变，1.1.0 新增 4 项自由曲面节点），仍是 SW v0.17.4 `ir_schema.NODE_TYPES`（49 项）的**子集**。新增节点受 Profile 1.1.0 版本门控，旧输入默认 `1.0.0` 不自动升级。
-- **离线编译边界（C1）**：Profile 1.1.0 词表为 36 节点。0.104.0 为 18 节点，0.105.0 为 20 节点，0.107.0（`FEAT-231`+`FEAT-232`+`FEAT-233`）为 30 节点；**0.109.0 新增 `helix`（`curve_from_points` 及下游 `sweep(path=helix, circular_diameter)` → `helical_sweep`，定径无锥角）与 `curve_pattern`（2D 折线草图 + 盲深/贯穿单轮廓拉伸 → `curve_array_extrude`）**，C1 自动编译节点总数达到 **32/36**。剩余 2 个零件词表节点（`mirror_body` 因 Creo 无无损非手性体镜像 API 报 `GAP_EXT_PRECONDITION_FAILED`、`hem` 因复杂 180° 卷边无原生对应报 `GAP_UNSUPPORTED_NODE_V1`）以及偏心/多截面 `loft`、D7 `move_copy_body` 多轴旋转继续严格 Fail-Closed（`native_called=false`）；另 2 个装配词表节点（`component`/`mate`）走装配管线（已过 `FEAT-234` 24 件 MechDog 实机压测）。反向导出 `normalize_creo_ir_source` 同步补齐 `sketch.constraints[]`/`sketch.dimensions[]`/`sketch_mode`（FEAT-235）及 `surface_revolve`/`sheet_metal`/`surface_fill` 基础映射。
+- **离线编译边界（C1）**：Profile 1.1.0 词表为 36 节点。0.104.0 为 18 节点，0.105.0 为 20 节点，0.107.0（`FEAT-231`+`FEAT-232`+`FEAT-233`）为 30 节点；**0.109.0 新增 `helix`（`curve_from_points` 及下游 `sweep(path=helix, circular_diameter)` → `helical_sweep`，定径无锥角）与 `curve_pattern`（2D 折线草图 + 盲深/贯穿单轮廓拉伸 → `curve_array_extrude`）**，C1 自动编译节点总数达到 **32/36**。剩余 2 个零件词表节点（`mirror_body` 因 Creo 无无损非手性体镜像 API 报 `GAP_EXT_PRECONDITION_FAILED`、`hem` 因复杂 180° 卷边无原生对应报 `GAP_UNSUPPORTED_NODE_V1`）以及偏心/多截面 `loft`、D7 `move_copy_body` 多轴旋转继续严格 Fail-Closed（`native_called=false`）；另 2 个装配词表节点（`component`/`mate`）走装配管线（已过 `FEAT-234` 24 件 MechDog 实机压测）。反向导出 `normalize_creo_ir_source` 同步补齐 `sketch.constraints[]`/`sketch.dimensions[]`/`sketch_mode`（FEAT-235）及 `surface_revolve`/`sheet_metal`/`surface_fill` 基础映射。（注：本段为 0.109.0 历史快照；当前开发分支 `mirror_body` 已纳入受限 C1，见上方 1.2.0 节。）
 - **装配管线**：`compile_assembly_fixed` 仅生成 `placement="fixed"` 固定组件位姿并将 `mate` 放入 `deferred_mates`；配合由 `compile_assembly_mates` 与桥接 `orchestrator/mates_pipeline.py` 按 `concentric → coincident → distance_parallel_perp → ext` 四阶段在 fixed 之后分阶段执行与回读验收。`component.source` 推荐相对 `path`；无 `source` 的内联子装配节点（`subassembly_graph`）不被 C1 固定编译接受，报 `MISSING_PART_SOURCE`。
 
 ### 10.2 双向版本兼容矩阵（P2 对齐 SW v0.17.4）
@@ -473,8 +473,8 @@
 
 ### Exchange Profile 1.2.0 扩展（v0.122.0 交付）
 
-- **向后兼容策略**：新增 `crosscad-ir/1.2` schema 与 Profile `1.2.0`（共 **38** 个词表节点，C1 编译 **34/38**），`crosscad-ir/1.1` 继续接受显式 `profile_version="1.1.0"` 或默认 `"1.2.0"`，`crosscad-ir/1.0` 保持兼容（纯 MIT 净室实现，零 AGPL 依赖）。
-- **级联 `trim_surface`**：移除旧版 `BUG-115`“必须位于图末尾”限制，支持同图级联 `trim_surface → trim_surface → knit_surface → solidify/thicken`；编译器回溯前序裁剪边界校验新切面与保留点。
+- **向后兼容策略**：新增 `crosscad-ir/1.2` schema 与 Profile `1.2.0`（共 **38** 个词表节点，`0.122.0` 发布版 C1 编译 **34/38**；开发分支 `FEAT-261` 新增受限 `mirror_body` 降级后当前 C1 达 **35/38**），`crosscad-ir/1.1` 继续接受显式 `profile_version="1.1.0"` 或默认 `"1.2.0"`，`crosscad-ir/1.0` 保持兼容（纯 MIT 净室实现，零 AGPL 依赖）。
+- **级联 `trim_surface`**：移除旧版 `BUG-115`“必须位于图末尾”限制，支持同图级联 `trim_surface → trim_surface → knit_surface → solidify/thicken`；编译器回溯前序裁剪边界校验新切面与保留点。级联仍仅限 XY 矩形 `surface_planar`/`surface_fill` 起始片及其平面裁剪（`surface_bodies` + `right`/`top` 基准面工具，或紧邻单片时直线工具）；目标为 `surface_sweep` 等自由曲面时保持 Fail-Closed，`BUG-373` 起精确区分「前序非草图候选不唯一」与「目标片类型超出 C1 平面裁剪子集」两类文案，并给出原生 `creo_execute_plan` 的 `surface_trim`（`target.kind='quilt_feature'`、`tool.kind='sketch'`/`'datum_plane'`/`'quilt_feature'`、`keep_near_point` mm 坐标）分阶段替代路线。
 - **节点 #37 `surface_cut`**：映射为原生 `solidify(mode="cut", reference={"kind": "quilt_feature", "label": surface}, side=...)`，支持可选 `side`（`positive`/`negative`/`flip`/`side1`/`side2`）或 `flip_side` 布尔值。
 - **节点 #38 `var_fillet`**：映射为原生 `round(variable_radii=..., references=..., transitions=..., propagate=...)`，支持 `control_points`/`radii`（每项正有限米制 `radius` + 二选一 `ratio ∈ [0,1]` 或 3D `point`）或 `start_radius` + `end_radius` 简写；边锚点继续执行 Fail-Closed 检查。
 - **`surface_extrude` 拔模**：支持可选 `draft_angle`（弧度，结合 `draft_outward` 转角度）直通原生 `extrude(mode="surface", draft_angle=...)`。

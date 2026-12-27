@@ -2421,6 +2421,47 @@ def validate_profile(
                     message="mirror requires non-empty features or bodies.",
                 )
 
+        elif ntype == "mirror_body":
+            plane = node.get("plane")
+            if not isinstance(plane, dict) or plane.get("datum") not in CANONICAL_DATUMS:
+                _issue(
+                    errors,
+                    code="INVALID_ENUM",
+                    path=f"{npath}.plane.datum",
+                    node_id=nid_key,
+                    message="mirror_body.plane.datum must be one of front/top/right.",
+                )
+            bodies = node.get("bodies")
+            if not isinstance(bodies, list) or not bodies:
+                _issue(
+                    errors,
+                    code="MISSING_REQUIRED_FIELD",
+                    path=f"{npath}.bodies",
+                    node_id=nid_key,
+                    message="mirror_body requires a non-empty bodies[] list.",
+                )
+            else:
+                for bi, bid in enumerate(bodies):
+                    _check_ref(
+                        bid,
+                        seen=seen,
+                        all_positions=all_positions,
+                        pos=pos,
+                        allowed_types=SOLID_OR_SURFACE_PRODUCERS,
+                        allow_external_refs=allow_external_refs,
+                        path=f"{npath}.bodies[{bi}]",
+                        node_id=nid_key,
+                        errors=errors,
+                    )
+            if "merge_solids" in node and not isinstance(node["merge_solids"], bool):
+                _issue(
+                    errors,
+                    code="INVALID_FIELD_TYPE",
+                    path=f"{npath}.merge_solids",
+                    node_id=nid_key,
+                    message="mirror_body.merge_solids must be a boolean.",
+                )
+
         elif ntype == "linear_pattern":
             if node.get("feature") is not None and node.get("bodies") is not None:
                 _issue(

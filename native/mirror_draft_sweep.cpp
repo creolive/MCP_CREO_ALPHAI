@@ -598,7 +598,10 @@ J generic_mirror(const J &op) {
                             "' to a mirrorable quilt, curve, or replayable "
                             "extrude/revolve/sweep/axis_pattern/linear_pattern feature "
                             "(ProMirror.h forbids raw PRO_FEATURE). Mirror the source feature by "
-                            "label or mirror the whole part with {kind:'part'}." +
+                            "label or mirror the whole part with {kind:'part'}. For a surface_trim "
+                            "result label, do not pass its feature label: take kept_quilt_id (or "
+                            "result_quilt_id) from the surface_trim receipt and mirror with "
+                            "{'kind':'quilt','id':<kept_quilt_id>}." +
                             tail);
                     }
                 }

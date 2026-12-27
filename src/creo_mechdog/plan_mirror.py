@@ -697,6 +697,49 @@ def _mirror_round_or_chamfer_op(
     return mir_op
 
 
+def guard_surface_trim_quilt_label_mirrors(operations: list[dict[str, Any]]) -> None:
+    """BUG-374: refuse mirroring a same-plan ``surface_trim`` label by feature/quilt_feature.
+
+    ``surface_trim`` re-trims its target quilt in place and owns no standalone
+    PRO_QUILT geomitem (ProFeatureGeomitemVisit(PRO_QUILT) is empty), so neither
+    native quilt resolution nor solid replay can resolve its label.  Fail before
+    submission and point to the verified numeric ``kind='quilt'`` route using
+    ``kept_quilt_id``/``result_quilt_id`` from the trim receipt.
+    """
+    trim_labels: dict[str, str] = {}
+    for op in operations:
+        if not isinstance(op, dict):
+            continue
+        label = op.get("label")
+        kind = op.get("op")
+        if kind == "mirror" and isinstance(label, str):
+            refs = op.get("references") or []
+            if not isinstance(refs, list):
+                continue
+            bad = [
+                r["label"]
+                for r in refs
+                if isinstance(r, dict)
+                and r.get("kind") in ("quilt_feature", "feature")
+                and isinstance(r.get("label"), str)
+                and r["label"] in trim_labels
+            ]
+            if bad:
+                raise ValueError(
+                    f"mirror '{label}' cannot mirror surface_trim result label(s) "
+                    f"{bad} via kind='quilt_feature'/'feature': surface_trim re-trims its "
+                    "target quilt in place and owns no independent PRO_QUILT geomitem. "
+                    "Run the surface_trim in stage 1 and read kept_quilt_id (or "
+                    "result_quilt_id) from its receipt, then mirror in a separate plan "
+                    "stage with mirror(references=[{'kind':'quilt', 'id': <kept_quilt_id>}], "
+                    "plane=...) — this quilt_id mirror route is live-verified on Creo 12.4. "
+                    "Alternatives: mirror an upstream quilt-producing feature label and "
+                    "re-trim, or mirror the whole part with {'kind':'part'}."
+                )
+        if kind == "surface_trim" and isinstance(label, str):
+            trim_labels[label] = str(op.get("label"))
+
+
 def adapt_feature_mirrors(
     operations: list[dict[str, Any]],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -710,8 +753,10 @@ def adapt_feature_mirrors(
     chained mirrors referencing that mirror label expand cleanly (BUG-245).
     References to quilts, ``quilt_feature``, curves or features not defined as
     solid features in this plan pass through untouched to native
-    ``generic_mirror``.
+    ``generic_mirror``, except ``quilt_feature``/``feature`` labels belonging to
+    a same-plan ``surface_trim`` (BUG-374 preflight refusal).
     """
+    guard_surface_trim_quilt_label_mirrors(operations)
     if not any(
         isinstance(op, dict)
         and op.get("op") == "mirror"

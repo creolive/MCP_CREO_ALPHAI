@@ -63,6 +63,8 @@ SURFACE_TRIM_KEYS = (
     "kept_quilt_id",
     "kept_quilt_source",
     "kept_quilt_visit_code",
+    "kept_quilt_visit_code_name",
+    "kept_quilt_source_note",
     "kept_side_basis",
     "regeneration",
     # FEAT-102: the reference-point receipt and the retained area.

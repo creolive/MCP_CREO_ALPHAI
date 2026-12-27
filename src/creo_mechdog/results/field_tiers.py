@@ -624,6 +624,8 @@ FIELD_RULES: tuple[FieldRule, ...] = (
             "kept_quilt_id",
             "kept_quilt_source",
             "kept_quilt_visit_code",
+            "kept_quilt_visit_code_name",
+            "kept_quilt_source_note",
             "kept_side_basis",
             "regeneration",
             "retained_area_status",

@@ -26,6 +26,8 @@
 
 `keep_side` 只有 `one`/`two`，表示保留哪一侧，不是 GUI 视图名。终态 `kept_side_basis` 报告实际依据：quilt 或基准面工具为 `side_reference="tool_plane_normal"`，曲线工具为 `"curve_direction"`（反向曲线会交换保留区域）；`tool_normal` 只在基准面工具上是真实向量。`target` 与 `tool` 必须不同，且只接受一个 tool。
 
+> **裁剪面组的镜像方式（BUG-374，Creo 12.4 实机验证）**：`surface_trim` 是原位重修剪目标面组，不拥有独立 `PRO_QUILT` 几何项（特征自身遍历 `PRO_QUILT` 返回空，回执里 `kept_quilt_visit_code=-4` 属正常回退）。因此**不要**用 `mirror` 的 `references=[{"kind":"quilt_feature","label":"<trim_label>"}]`（或 `kind='feature'`）镜像裁剪特征标签——原生必报 `mirror could not resolve solid feature ...`，同计划内的这种引用会在提交前被预检拒绝。正确做法分两步：① 先执行 `surface_trim`（原生 `tool` 也可用 `{"kind":"sketch","label":...}`，计划适配器会自动展开成对称帘面 `FEAT-241`）；② 从回执取 `kept_quilt_id`（或 `result_quilt_id`），在下一计划阶段执行 `{"op":"mirror","label":"...","plane":"YZ","references":[{"kind":"quilt","id":<kept_quilt_id>}],"keep_original":true}`，随后 `thicken` 加厚该镜像面组（Creo 12.4 实测加厚体积与源侧相差 <0.001 mm³，`saved_file_reloaded_and_verified=true`）。若目标是加厚后的独立实体（如 `mirror_body(merge_solids=false)`），因镜像加厚体原生只支持重放生成特征，也同样推荐「镜像裁剪面组 + 对新面组加厚」路线。另外，CrossCAD C1 的 `trim_surface` 只自动降级 XY 矩形 `surface_planar`/`surface_fill` 的平面裁剪级联；对 `surface_sweep` 等自由曲面目标的裁剪请在原生计划中显式写出上述 `surface_trim` 参数。
+
 `keep_near_point=[x,y,z]`（mm）与 `keep_side` 二选一，只接受基准面或 quilt 刀具（曲线无确定法向，`offset_mm` 也不参与）。原生把参考点投影到目标 quilt 的成员面上，按投影相对刀具的带符号距离决定保留侧（曲面刀具在**最近面**定侧，回执给 `tool_face_count`/`tool_face_id`）；距离绝对值 ≤0.001 mm 即视为落在切线上，**建模前**拒绝并报“无法判断保留侧”，模型不变。修剪后把同一投影再投到保留面组：不属于则作业失败回滚，属于则 `keep_near_point.projection_kept=true` 并给 `retained_area_mm2`。参考点只影响保留侧，同一样件换点即换片；翻转刀具法向不改变“哪一片被保留”。
 
 ```json
@@ -143,7 +145,7 @@ python -m creo_mechdog.loft_chain_preflight examples/loft_preflight/cover_missed
 - `condition="free"` 可用于任何边界，不写入任何元素，等同于省略。
 - 提交前拒绝：`curvature`（候选值实测把形状改成 915.99 mm²，但接缝仍是 90°，不是曲率连续）、`normal`（候选值在实测几何上与 `free` 一样仍是平面，无法区分）、`first_guide`/`last_guide` 上的非 `free` 条件（导线边界未测）、来源不是边的截面上的 `tangent`。原生在建特征之前再检查一次，手写计划绕过校验时以 `SURFACE_LOFT_BOUNDARY_CONDITION_REJECTED`（`reason="not_available"`）拒绝；边有两个相邻面时以同一前缀、`reason="adjacent_face_count"` 失败，均不产生特征。
 - 回执 `boundary_conditions[]` 逐项回显 `boundary`、`condition`、`edge_id`、`surface_id`；写入的项另有 `status="written"`、`tnc_index`、`tan_cond_type`、`stretch`、`connect_chain="kernel_default"`。`LoftBoundaryCondition` 可选 `stretch∈(0,5]`（缺省 `1.0`），用于调节 `first_section`/`last_section` 的 `tangent` 拉伸权重；`0`、`<=0` 或 `>5` 在提交前拒绝。
-- 已有零件免常驻回调追加放样（`v0.110.0+`，`FEAT-094`）：可通过 `loft_append.append_loft_callback_free` 配合 `import_geometry(mode="add"|"cut"|"new_body")`（见 [工具外层形状、预检与导出参考](tools_and_preflight.md#几何导入import_geometrybug-124--feat-094)）向已有零件原地追加 2–8 截面平滑或 2–6 截面直纹放样。
+- 已有零件免常驻回调追加放样（`v0.110.0+`，`FEAT-094`）：可通过 `loft_append.append_loft_callback_free（内部 Python 辅助函数，非公开 MCP 工具或 plan op）` 配合 `import_geometry(mode="add"|"cut"|"new_body")`（见 [工具外层形状、预检与导出参考](tools_and_preflight.md#几何导入import_geometrybug-124--feat-094)）向已有零件原地追加 2–8 截面平滑或 2–6 截面直纹放样。
 - 实测：两张 40×10 mm 竖直曲面带相距 20 mm，用两条顶边作截面、不加导线。自由时补面为 800 mm² 平面，与曲面带成 90°；两端 `tangent` 时补面成拱形，982.5888 mm²，包围盒 z 最高 15.12 mm，与两张曲面带分别 JOIN 后用 `creo_measure_surface_curvature` 测得接缝法向夹角均为 0.0°（`within_g1=true`）。
 
 **建面前网格预检（FEAT-101 3A/3B，`precheck`；两条路线共用，原生核心 `native/loft_precheck.h` 离线验证，实机证据见 FEAT-101）**：请求带导线时，原生在特征尚未存在（面板路线：对话框尚未打开）时，按各路线已解析的真实几何采样截面与导线（曲线 `ProCurveXyzdataEval`、边 `ProEdgeXyzdataEval`；点截面保留位置不采样），检查每条导线是否与每个开放截面**恰好相交一次**、各导线穿过截面的**顺序是否一致**。

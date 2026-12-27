@@ -685,7 +685,7 @@
       ],
       "gap_reason_code": "GAP_EXT_PRECONDITION_FAILED",
       "sw_phase2_op": "trim_surface",
-      "notes": "C1: XY rectangular/trimmed sheet, crossing datum or straight tool sketch, one keep pick. Supports cascaded trim_surface -> knit_surface -> solidify/thicken (BUG-115 resolved in v0.122.0)."
+      "notes": "C1: XY rectangular surface_planar/surface_fill source (straight vertical tool line) or explicit surface_bodies datum right/top trim with cascaded XY trim_surface targets, one keep pick. Freeform targets (e.g. surface_sweep, surface_extrude) or non-unique prior sheets fail closed with GAP_EXT_PRECONDITION_FAILED (BUG-373 distinguishes non-unique count from unsupported source type and gives native surface_trim hint). Supports cascaded planar trim_surface -> knit_surface -> solidify/thicken (BUG-115 resolved in v0.122.0)."
     },
     {
       "index": 28,
@@ -706,11 +706,12 @@
       ],
       "preconditions": [
         "plane.datum in {front, top, right}",
-        "bodies references strictly earlier solid/surface-producing node ids"
+        "bodies references exactly one strictly earlier solid-producing node id for C1",
+        "C1: source extrude/revolve/sweep replay with matching new_body/merge_solids semantics, or merge_solids=true when target is provably the sole active solid body"
       ],
-      "gap_reason_code": "GAP_EXT_PRECONDITION_FAILED",
+      "gap_reason_code": "GAP_UNSUPPORTED_SUBMODE",
       "sw_phase2_op": "mirror_body",
-      "notes": "merge behavior and det=-1 handedness rule apply; do not silently flip orientation."
+      "notes": "FEAT-261 C1 constrained subset: replayable additive solid feature (feature mirror, inheriting new_body) or provably single-body whole-part merge; thicken/combine bodies with merge_solids=false and multi-body ambiguous cases fail closed with native quilt-mirror hints. Kind='body' is forbidden by ProMirror."
     },
     {
       "index": 29,
@@ -853,11 +854,11 @@
       ],
       "preconditions": [
         "earlier distinct sketches",
-        "one straight path, perpendicular centered circle at start"
+        "either one straight +Z path from origin with centered circle at start (FEAT-233), or a planar open connected line/arc path chain with an open connected line/arc profile chain on a plane normal to the path start tangent (FEAT-260)"
       ],
       "gap_reason_code": "GAP_EXT_PRECONDITION_FAILED",
       "sw_phase2_op": "surface_sweep",
-      "notes": "Uncapped constant circular section. No guides or twist."
+      "notes": "Uncapped constant section surface sweep. FEAT-260 supports open line/arc section chains via inline profile translated relative to trajectory chain start (trajectory_start='start', profile_frame = profile xdir/ydir). No guides or twist."
     },
     {
       "index": 35,

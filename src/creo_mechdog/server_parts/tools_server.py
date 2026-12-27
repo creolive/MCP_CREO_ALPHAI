@@ -69,6 +69,15 @@ async def creo_server_info() -> dict[str, Any]:
         else DEFAULT_SCHEMA_VERSION
     )
 
+    skill_sync_state = dict(skill_sync.last_sync_state())
+    if source_version != _facade.VERSION:
+        skill_sync_state["startup_stale"] = True
+        skill_sync_state["hint"] = (
+            f"Skill sync snapshot is from MCP startup version "
+            f"{skill_sync_state.get('version') or _facade.VERSION} while source tree is "
+            f"{source_version}: restart MCP to re-run startup skill sync, or call "
+            "creo_get_recipe(topic='skill:SKILL.md') for live source docs."
+        )
     payload: dict[str, Any] = {
         "server_name": "MCP_CREO_MechDog",
         "version": _facade.VERSION,
@@ -82,7 +91,7 @@ async def creo_server_info() -> dict[str, Any]:
         "toolkit_channel_mode": "single_channel_nonblocking",
         "units": {"length": "mm", "angle": "deg"},
         "creo_root": cfg.get("creo_root"),
-        "skill_sync": skill_sync.last_sync_state(),
+        "skill_sync": skill_sync_state,
         "crosscad": {
             "package_version": crosscad_ir_contract_version(),
             "profiles_supported": ["1.2", "1.1", "1.0"],

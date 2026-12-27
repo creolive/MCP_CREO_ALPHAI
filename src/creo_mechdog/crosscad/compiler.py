@@ -78,6 +78,7 @@ _CORE_COMPILED_NODES = frozenset(
         "hole",
         "shell",
         "mirror",
+        "mirror_body",
         "linear_pattern",
         "circular_pattern",
         "surface_cut",
@@ -2129,6 +2130,71 @@ def _mirror_row(node: dict[str, Any], nodes: list[dict[str, Any]]) -> bool:
     )
 
 
+def _ir_node_is_solid_additive(n: dict[str, Any]) -> bool:
+    ntype = n.get("type")
+    if ntype in ("box", "thicken", "rib"):
+        return True
+    if n.get("mode", "add") in ("cut", "surface") or n.get("operation") == "cut":
+        return False
+    if n.get("is_surface") is True:
+        return False
+    if ntype == "extrude":
+        return n.get("operation", "boss") == "boss"
+    if ntype in ("revolve", "sweep", "loft"):
+        return n.get("operation", "boss") in ("boss", "add")
+    return False
+
+
+def _prior_active_solid_bodies(prior_nodes: list[dict[str, Any]]) -> set[str] | None:
+    """Conservatively track active solid body labels before a node.
+
+    Returns None whenever a label or body-count fact cannot be proven statically
+    (e.g. combine main_body naming a non-body feature label, or prior mirror).
+    """
+    active: set[str] = set()
+    non_solid_types = {
+        "sketch",
+        "sketch_3d",
+        "helix",
+        "knit_surface",
+        "shell",
+        "fillet",
+        "chamfer",
+        "hole",
+        "trim_surface",
+        "surface_cut",
+    }
+    for n in prior_nodes:
+        if not isinstance(n, dict) or not isinstance(n.get("id"), str):
+            continue
+        ntype = n.get("type")
+        nid = n["id"]
+        if ntype in non_solid_types or (isinstance(ntype, str) and ntype.startswith("surface_")):
+            continue
+        if ntype in ("move_copy_body", "mirror", "mirror_body"):
+            return None
+        if _ir_node_is_solid_additive(n):
+            new_body = n.get("merge_result") is False or n.get("new_body") is True
+            if not active:
+                active = {nid}
+            elif new_body:
+                active.add(nid)
+        elif n.get("mode") == "cut" or n.get("operation") == "cut":
+            if not active:
+                return None
+        elif ntype == "combine":
+            main = n.get("main_body")
+            tools = n.get("tool_bodies")
+            if not isinstance(main, str) or not isinstance(tools, list):
+                return None
+            if main not in active or any(t not in active for t in tools if isinstance(t, str)):
+                return None
+            active = active - {t for t in tools if isinstance(t, str)}
+        else:
+            return None
+    return active
+
+
 def _compile_node(
     node: dict[str, Any],
     *,
@@ -3057,6 +3123,178 @@ def _compile_node(
         op_nodes.append(node_id)
         produced.append(node_id)
         used_labels.add(node_id)
+
+    elif ntype == "mirror_body":
+        # FEAT-261: constrained, provably safe C1 lowering of mirror_body.
+        # Native mirror forbids kind='body' and feature replay covers only solid
+        # extrude/revolve/sweep/pattern aliases (never thicken/combine/boolean).
+        bodies_in = node.get("bodies")
+        plane_in = node.get("plane") if isinstance(node.get("plane"), dict) else {}
+        merge_solids = node.get("merge_solids", True)
+        prior_nodes = (
+            [n for n in graph_nodes[:pos] if isinstance(n, dict)]
+            if isinstance(graph_nodes, list)
+            else []
+        )
+        target_id = (
+            bodies_in[0]
+            if isinstance(bodies_in, list) and len(bodies_in) == 1 and isinstance(bodies_in[0], str)
+            else None
+        )
+        target_node = (
+            next((n for n in prior_nodes if n.get("id") == target_id), None) if target_id else None
+        )
+        target_type = node_types.get(target_id) if target_id else None
+
+        def _mb_gap(message: str, hint: str) -> None:
+            _add_gap(
+                gaps,
+                node_id=node_id,
+                node_type=ntype,
+                code="GAP_UNSUPPORTED_SUBMODE",
+                message=message,
+                hint=hint,
+            )
+
+        if target_id is None:
+            _mb_gap(
+                f"mirror_body C1 lowering requires bodies=[<one body node id>], got {bodies_in!r}.",
+                "Mirror one body per mirror_body node, or split a multi-body mirror in a native plan.",
+            )
+        elif not isinstance(merge_solids, bool):
+            _add_gap(
+                gaps,
+                node_id=node_id,
+                node_type=ntype,
+                code="GAP_EXT_PRECONDITION_FAILED",
+                message=f"mirror_body.merge_solids must be a boolean, got {merge_solids!r}.",
+                hint="Supply merge_solids=true or merge_solids=false.",
+            )
+        elif (
+            plane_in.get("datum") not in ("front", "top", "right")
+            or plane_in.get("face") is not None
+        ):
+            _mb_gap(
+                f"mirror_body C1 lowering supports canonical datum plane (front/top/right), got plane={plane_in!r}.",
+                "Use plane={'datum':'right'} (optional offset in meters) or a native mirror plan.",
+            )
+        elif (
+            target_type
+            not in (
+                "box",
+                "extrude",
+                "revolve",
+                "sweep",
+                "loft",
+                "thicken",
+                "combine",
+                "linear_pattern",
+                "circular_pattern",
+            )
+            or target_node is None
+        ):
+            _add_gap(
+                gaps,
+                node_id=node_id,
+                node_type=ntype,
+                code="GAP_EXT_PRECONDITION_FAILED",
+                message=f"mirror_body bodies[0]={target_id!r} is not an earlier solid-producing node (type={target_type!r}).",
+                hint="Mirror solid bodies only; for a quilt/surface use mirror references kind='quilt' or 'quilt_feature'.",
+            )
+        else:
+            plane_ref = _emit_datum_plane(
+                plane_in["datum"],
+                float(plane_in.get("offset") or 0.0),
+                node_id,
+                used_labels,
+                ops,
+                op_nodes,
+                produced,
+            )
+            is_replayable_feat = target_type in (
+                "extrude",
+                "revolve",
+                "sweep",
+            ) and _ir_node_is_solid_additive(target_node)
+            src_new_body = (
+                target_node.get("merge_result") is False or target_node.get("new_body") is True
+            )
+            active_bodies = _prior_active_solid_bodies(prior_nodes)
+
+            if is_replayable_feat and (src_new_body == merge_solids):
+                _mb_gap(
+                    f"mirror_body '{node_id}' merge_solids={merge_solids} conflicts with source feature '{target_id}' independent-body setting (merge_result=false/new_body=True={src_new_body}); feature replay inherits new_body.",
+                    "Match merge_solids to the source creator's body behavior, or rebuild via native thicken/mirror with explicit body targets.",
+                )
+            elif is_replayable_feat:
+                ops.append(
+                    {
+                        "op": "mirror",
+                        "label": node_id,
+                        "plane": plane_ref,
+                        "references": [{"kind": "feature", "label": target_id}],
+                        "keep_original": True,
+                    }
+                )
+                warnings.append(
+                    {
+                        "code": (
+                            "CROSSCAD_MIRROR_BODY_FEATURE_REPLAY"
+                            if merge_solids
+                            else "CROSSCAD_MIRROR_BODY_REPLAY_NEW_BODY"
+                        ),
+                        "node_id": node_id,
+                        "message": (
+                            f"FEAT-261: mirror_body '{node_id}' lowered to source-feature replay mirror "
+                            f"of '{target_id}' (merge_solids={merge_solids}); other bodies are not mirrored."
+                        ),
+                    }
+                )
+                op_nodes.append(node_id)
+                produced.append(node_id)
+                used_labels.add(node_id)
+            elif merge_solids and active_bodies is not None and active_bodies == {target_id}:
+                ops.append(
+                    {
+                        "op": "mirror",
+                        "label": node_id,
+                        "plane": plane_ref,
+                        "references": [{"kind": "part"}],
+                        "keep_original": True,
+                    }
+                )
+                warnings.append(
+                    {
+                        "code": "CROSSCAD_MIRROR_BODY_WHOLE_PART_MERGE",
+                        "node_id": node_id,
+                        "message": (
+                            f"FEAT-261: '{target_id}' is the sole provably active solid body before "
+                            f"'{node_id}'; lowered to whole-part mirror (PRO_FEAT_GEN_MERGE) with keep_original=true."
+                        ),
+                    }
+                )
+                op_nodes.append(node_id)
+                produced.append(node_id)
+                used_labels.add(node_id)
+            else:
+                extra_hint = (
+                    "For a thicken body with merge_solids=false, mirror its upstream quilt directly "
+                    "(e.g. mirror(references=[{'kind':'quilt','id':<kept_quilt_id from surface_trim>}])) "
+                    "then thicken(..., new_body=True) in a native creo_execute_plan stage."
+                    if target_type == "thicken" and not merge_solids
+                    else (
+                        "Replay the creating extrude/revolve/sweep feature, or mirror the specific "
+                        "body's quilts in a native plan; never use whole-part mirror when other bodies exist."
+                    )
+                )
+                _mb_gap(
+                    (
+                        f"mirror_body '{node_id}' cannot be soundly auto-lowered for bodies=[{target_id!r}] "
+                        f"(type={target_type}, merge_solids={merge_solids}, tracked_active_bodies={sorted(active_bodies) if active_bodies is not None else 'unknown'}). "
+                        "Creo ProMirror forbids kind='body' and replay mirror only covers extrude/revolve/sweep."
+                    ),
+                    extra_hint,
+                )
 
     elif ntype == "linear_pattern":
         if node.get("bodies") is not None:
