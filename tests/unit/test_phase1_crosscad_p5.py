@@ -477,7 +477,7 @@ class Profile110RemainingNodesAndReverseExportTests(unittest.TestCase):
         rep = validate_profile(exp.graph)
         self.assertTrue(rep.ok, rep.errors)
 
-    def test_hem_and_mirror_body_remain_fail_closed(self) -> None:
+    def test_hem_remains_fail_closed_and_mirror_body_c1_subset_applies(self) -> None:
         hem_graph = {
             "schema_version": "crosscad-ir/1.1",
             "units": "meters",
@@ -532,9 +532,20 @@ class Profile110RemainingNodesAndReverseExportTests(unittest.TestCase):
                 },
             ],
         }
+        # FEAT-261 (0.125.0): constrained mirror_body on one canonical datum plane
+        # and an earlier solid feature now compiles offline to feature mirror.
+        compiled_mb = compile_sw_graph(mb_graph)
+        self.assertIn("mirror", [op["op"] for op in compiled_mb.operations])
+
+        # Multi-body mirror stays outside the C1 subset and fails closed offline.
+        mb_multi = dict(
+            mb_graph,
+            nodes=[*mb_graph["nodes"][:-1], dict(mb_graph["nodes"][-1], bodies=["n2", "n2"])],
+        )
         with self.assertRaises(CrossCADCompilationError) as ctx2:
-            compile_sw_graph(mb_graph)
+            compile_sw_graph(mb_multi)
         self.assertFalse(ctx2.exception.payload["native_called"])
+        self.assertEqual(ctx2.exception.gaps[0]["code"], "GAP_UNSUPPORTED_SUBMODE")
 
 
 class Feat234WarmDaemonReconcileTests(unittest.TestCase):

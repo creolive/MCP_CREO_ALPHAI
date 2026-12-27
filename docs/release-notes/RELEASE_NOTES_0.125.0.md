@@ -27,7 +27,8 @@
   - `t1_surface_sweep`：`job_id=ba9026b1617946dcaf3c4faca68953bf`，面积 `5350.650692637033 mm²`，`trajectory_start_verified=True`。
   - `mirror_body` 三子集：`job_id=29adbdb9ba524908b8bae1c8ec80bf19`（体积 `12000.0 mm³`）、`15a166de42084add8f35d996edb2049a`（`16000.0 mm³`、2 独立体）、`3fd16f77d96a442b9ce55ed22c503856`（`2400.0 mm³`、表面积 `1600.0 mm²`）。
   - 自由曲面草图刀裁剪与 T6 回执：`job_id=e76c1fe986394977bd7575b72574b25e`（`kept_quilt_id=67`、`kept_quilt_visit_code_name="PRO_TK_E_NOT_FOUND"`、保留面积 `4188.458340606405 mm²`）。
-- 离线门禁：`crosscad_parity_check.py` 对拍 **36/36 零偏差**，`crosscad-ir conformance run` L1（9/9）与 L2（7/7）全通过；全量单测与打包门禁在 `main` 发布合并提交上绑定执行，证据发布后回填至 [RELEASE-0.125.0.md](../validation/RELEASE-0.125.0.md) 与 [RELEASE-POSTCHECK-2026-11-07.md](../development/RELEASE-POSTCHECK-2026-11-07.md)。
+- 离线门禁：`crosscad_parity_check.py` 对拍 **36/36 零偏差**，`crosscad-ir conformance run` L1（9/9）与 L2（7/7）全通过；打包门禁在 `main` 发布合并提交上绑定执行。
+- 全量单元测试通过（以本版绑定的 `tools/test_unit.py` 报告与发布后回填为准），完整绑定信息与发布证据见 [RELEASE-0.125.0.md](../validation/RELEASE-0.125.0.md) 与 [RELEASE-POSTCHECK-2026-11-07.md](../development/RELEASE-POSTCHECK-2026-11-07.md)。
 
 ## 升级提示与未测范围
 

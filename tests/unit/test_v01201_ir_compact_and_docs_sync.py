@@ -175,7 +175,8 @@ class DocsAndRecipeSyncTests(unittest.TestCase):
         listing = recipe_loader.list_recipes()
         by_topic = {item["topic"]: item for item in listing["recipes"]}
         summary = by_topic["ir_and_semantic_refs"]["summary"]
-        self.assertIn("34/38", summary)
+        # FEAT-261 (0.125.0) promoted constrained mirror_body into C1: 34/38 -> 35/38.
+        self.assertIn("35/38", summary)
         self.assertIn("0.112.0", summary)
         self.assertNotIn("C1 18-Node", summary)
         self.assertNotIn("legacy creo-ir/1.0 (deprecated", summary)
