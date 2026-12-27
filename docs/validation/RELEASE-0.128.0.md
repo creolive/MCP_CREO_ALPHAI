@@ -3,7 +3,7 @@
 - **版本**：`0.128.0`（MINOR）- 上一版本：`0.127.0`（Tag `v0.127.0`，Commit `5e16f90f2e09f00e15b135049d70932dd21abc3a`）
 - **发布日期**：2026-12-27
 - **GitHub Release**：https://github.com/wudahua/MCP_CREO_MechDog/releases/tag/v0.128.0
-- **远端核对状态**：发布后执行，当前未验证（远端四附件验证与 Release ID / 发布时间将在发布后回填至 [POSTCHECK](../development/RELEASE-POSTCHECK-2026-11-07.md) 的 `### v0.128.0 发布后核对` 与 `docs/releases/0.128.0.json`）。
+- **远端核对状态**：已发布并完成远端四附件验证（Release `499590287`，发布时间 `2026-12-27T13:37:10Z`，Tag `v0.128.0` 指向 `e9bf064d3658bd2687c0536161280fc0c2513d8b`；`tools/check_release_assets.py --tag v0.128.0` 退出码 0，四附件 ID/大小与两个 ZIP SHA256 已回填至 [POSTCHECK](../development/RELEASE-POSTCHECK-2026-11-07.md) 的 `### v0.128.0 发布后核对`）。
 - **原生构建**：修改 `native/preview.h` 与 `native/generic_dispatch.cpp`（JPEG `fit_scope` 与草图/曲线 modelitem 隐藏恢复），已通过 `bridge.py build` 重编 `creo_worker.exe`（`native/mirror_draft_sweep.cpp` 在探针后已完整还原至 HEAD 原生代码）。
 - **服务声明**：`creo_server_info.crosscad` 保持 `conformance_level="L2"`、Profile `1.2.0`（`crosscad-ir@v1.2.0`）。
 

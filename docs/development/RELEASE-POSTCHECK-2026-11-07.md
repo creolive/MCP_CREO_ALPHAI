@@ -6,17 +6,17 @@
 
 ### v0.128.0 发布后核对
 
-- 打包前门禁：候选提交 `6cb643c6d76ba58b825ae3148967f921862f4050` 上 `tools/dev_check.py` 通过（风格 lint=0、未格式化=0、回归=0，离线验收通过），绑定 `tools/test_unit.py` 全量单测报告 `run_id=be664cd2d1b4414cac7bd6ef8ea52707`（`tests_run=6345`，零失败零错误，`skipped=14`，耗时 `446.125s`），报告与当前完成态 run_state 及源码指纹 `3073175bddefe77415d89628979317bacca0185d561e0fe197238b0864bcc30b` 一致；发布记录同步声明全量单测通过。
-发布后执行，当前未验证（候选元数据预填：待合入主干提交完成绑定全量单测、打包并上传四附件后，追加 Release ID、时间与远端 API 校验结果到本段）。
-
-- Release URL：https://github.com/wudahua/MCP_CREO_MechDog/releases/tag/v0.128.0
-- 计划附件（四件，逐个上传，不用通配）：
-  - `MCP_CREO_MechDog-0.128.0-source.zip`（SHA256 记在同名 sidecar `MCP_CREO_MechDog-0.128.0-source.zip.sha256` 中，包内不记录自身摘要）
-  - `MCP_CREO_MechDog-0.128.0-source.zip.sha256`
-  - `MCP_CREO_MechDog-0.128.0-seed-library.zip`（确定性 SHA256 `66ab54c3f70a080202eb0efc3ea690cafa10063a7526d844d09d0be321a369e5`，两次构建摘要一致）
-  - `MCP_CREO_MechDog-0.128.0-seed-library.zip.sha256`
-- 前版基线：上一版本 `0.127.0`（`v0.127.0`，提交 `5e16f90f2e09f00e15b135049d70932dd21abc3a`）。
-- 验收摘要：本机 Windows x64 / Creo 10.0.0.0，原生 `preview.h`/`generic_dispatch.cpp` 改动已重编 `creo_worker.exe`；Creo 10 实机 5/5 场景全部 `saved_file_reloaded_and_verified=true`（裁剪帘面面积 1569.970 mm²、combine 整件镜像体积 3900→7800 mm³、`thicken` 重放左右镜片 3139.932 mm³ 对称、JPEG `fit_scope='solids'` 包络与隐藏恢复、compact 4 GAP 完整 `message`）。服务声明保持 `"L2"`。未在本机 Creo 12.4 / Creo 9 实机复测。
+- GitHub Release 已发布并完成远端核对：Release `499590287`，Tag `v0.128.0`（附注 tag 对象 `f5bc1701c080fd54aa32a8f2f0f1aec716174934` 指向发布提交 `e9bf064d3658bd2687c0536161280fc0c2513d8b`），`publishedAt=2026-12-27T13:37:10Z`，`targetCommitish=main`，Release URL：https://github.com/wudahua/MCP_CREO_MechDog/releases/tag/v0.128.0 。
+- 四附件已逐个上传到远端资产列表（共 4 项，状态均为 `uploaded`）：
+  - `MCP_CREO_MechDog-0.128.0-seed-library.zip`（资产 ID `952435137`，大小 672554 字节）
+  - `MCP_CREO_MechDog-0.128.0-seed-library.zip.sha256`（资产 ID `952435117`，大小 108 字节）
+  - `MCP_CREO_MechDog-0.128.0-source.zip`（资产 ID `952435116`，大小 6777117 字节）
+  - `MCP_CREO_MechDog-0.128.0-source.zip.sha256`（资产 ID `952435121`，大小 102 字节）
+- ZIP 本体 SHA256（由同名 sidecar 文件记录并与本地下载复核一致）：
+  - `MCP_CREO_MechDog-0.128.0-source.zip`：`cfca9ad007162b51a211cafc35f67919b07c14e846b14c4996b73b65a2128a19`（sidecar `MCP_CREO_MechDog-0.128.0-source.zip.sha256`）
+  - `MCP_CREO_MechDog-0.128.0-seed-library.zip`：`66ab54c3f70a080202eb0efc3ea690cafa10063a7526d844d09d0be321a369e5`（sidecar `MCP_CREO_MechDog-0.128.0-seed-library.zip.sha256`）
+- 远端门禁执行：`python tools/check_release_assets.py --tag v0.128.0` 退出码 0（`exit 0`），四附件齐全、两个 sidecar 摘要与 Release 正文摘要全部一致。
+- 前版基线：上一版本 `0.127.0`（`v0.127.0`）。台账：`BUG-380`–`BUG-386` 七项本仓侧交付已移入 `docs/BACKLOG_COMPLETED.md`（其中三项上游导出器模板/字段修正移交上游跟踪），开放台账维持 `FEAT-123`、`FEAT-032`、`FEAT-257` 共 3 项。
 
 ## v0.127.0
 
