@@ -54,6 +54,9 @@ def source_files(root: Path | None = None):
         "pyproject.toml",
         ".clang-format",
         ".editorconfig",
+        "docs/images/bracket.jpg",
+        "docs/images/turned_part.jpg",
+        "docs/images/dual_verified_plate.jpg",
         "tools/test_result_delivery.cpp",
         "tools/test_recovery_deadline.cpp",
         "tools/test_callback_payload.cpp",
@@ -142,7 +145,7 @@ def smoke_test_unpacked_archive(archive: Path, *, expect_tests: bool = True) -> 
     if not expect_tests:
         return []
     problems: list[str] = []
-    bundle = Path(archive)  # noqa: keep the name off "ZipFile(archive" on purpose
+    bundle = Path(archive)  # keep the name off "ZipFile(archive" on purpose
     with tempfile.TemporaryDirectory(prefix="mcp_pkg_smoke_") as tmp:
         with zipfile.ZipFile(bundle) as zf:
             zf.extractall(tmp)
