@@ -480,8 +480,10 @@ def _read_job(
                     job_for_bv,
                     compact=(detail in ("compact", "poll", "summary")),
                     expected_model_id=ctx.get("expected_model_id") or manifest.get("model_id"),
-                    expected_revision=manifest.get("revision"),
-                    expected_job_id=manifest.get("job_id"),
+                    expected_revision=ctx.get("expected_revision"),
+                    expected_job_id=job_id
+                    if ctx.get("expected_job_id", job_id) == job_id
+                    else "CONTEXT_JOB_MISMATCH",
                 )
         except (OSError, ValueError):
             pass

@@ -19,11 +19,47 @@ import check_doc_drift  # noqa: E402
 class DocDriftTests(unittest.TestCase):
     def test_current_repository_has_no_unknown_ops_in_docs(self) -> None:
         report = check_doc_drift.check_doc_drift(ROOT)
-        self.assertTrue(report["consistent"], report["unknown_ops_in_docs"])
+        self.assertTrue(report["consistent"], report)
         self.assertEqual(report["unknown_ops_in_docs"], [])
         self.assertEqual(report["stale_recipe_summaries"], [])
+        self.assertEqual(report["crosscad_ir_doc_alignment"], [])
         self.assertGreater(report["files_scanned"], 0)
         self.assertGreater(report["documented_op_count"], 20)
+
+    def test_crosscad_ir_redirect_and_pin_drift_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            interop = root / "docs" / "interop"
+            interop.mkdir(parents=True)
+            (interop / "MECHDOG_EXCHANGE_PROFILE.md").write_text(
+                "# Profile without canonical pointer\n",
+                encoding="utf-8",
+            )
+            (root / "requirements.txt").write_text(
+                "crosscad-ir @ git+https://github.com/wudahua/CrossCAD-IR@v1.1.1\n",
+                encoding="utf-8",
+            )
+            (root / "requirements.lock.txt").write_text(
+                "crosscad-ir @ git+https://github.com/wudahua/CrossCAD-IR@v1.1.2\n",
+                encoding="utf-8",
+            )
+            report = check_doc_drift.check_doc_drift(root)
+            self.assertFalse(report["consistent"])
+            issues = {item["issue"] for item in report["crosscad_ir_doc_alignment"]}
+            self.assertIn("missing_crosscad_ir_redirect", issues)
+            self.assertIn("crosscad_ir_pin_mismatch", issues)
+
+    def test_crosscad_ir_unpinned_branch_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "requirements.txt").write_text(
+                "crosscad-ir @ git+https://github.com/wudahua/CrossCAD-IR@main\n",
+                encoding="utf-8",
+            )
+            report = check_doc_drift.check_doc_drift(root)
+            self.assertFalse(report["consistent"])
+            issues = {item["issue"] for item in report["crosscad_ir_doc_alignment"]}
+            self.assertIn("missing_or_unpinned_crosscad_ir_tag", issues)
 
     def test_stale_recipe_summary_fails_api_and_cli(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -142,6 +142,13 @@ class Bug363SourceCadFlippedFrameTests(unittest.TestCase):
             )
         )
 
+        canonical = compile_sw_graph(
+            _wrap(base_nodes, source_cad="creo", extrude_direction_basis="canonical_datum")
+        )
+        self.assertEqual(
+            next(op for op in canonical.operations if op["op"] == "extrude")["direction"],
+            "negative",
+        )
         # Explicit extrude_direction_basis="sketch_frame" -> must NOT flip.
         res_basis = compile_sw_graph(_wrap(base_nodes, extrude_direction_basis="sketch_frame"))
         ext_basis = next(op for op in res_basis.operations if op["op"] == "extrude")

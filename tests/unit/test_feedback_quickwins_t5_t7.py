@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 from pydantic import ValidationError
 
+import creo_mechdog.server  # noqa: F401  # initialize server facade before importing its part module
 from creo_mechdog import validation_errors as ve
 from creo_mechdog.job_projection import SURFACE_TRIM_KEYS
 from creo_mechdog.schema import validate_operations

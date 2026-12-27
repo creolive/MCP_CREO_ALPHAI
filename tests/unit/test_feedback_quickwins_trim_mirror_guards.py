@@ -31,6 +31,7 @@ def _sweep_graph_with_trim() -> dict:
     return {
         "schema_version": "crosscad-ir/1.2",
         "profile_version": "1.2.0",
+        "extrude_direction_basis": "sketch_frame",
         "units": "meters",
         "nodes": [
             {
@@ -127,6 +128,7 @@ class TrimSourceDiagnosticsTests(unittest.TestCase):
         g = {
             "schema_version": "crosscad-ir/1.2",
             "profile_version": "1.2.0",
+            "extrude_direction_basis": "sketch_frame",
             "units": "meters",
             "nodes": [
                 _sk_rect(),

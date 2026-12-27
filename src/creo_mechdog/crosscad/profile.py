@@ -16,6 +16,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import crosscad_ir
+
 from creo_mechdog.crosscad.units import (
     det3,
     is_finite_number,
@@ -40,6 +42,8 @@ NEW_PROFILE_120 = frozenset({"surface_cut", "var_fillet"})
 MAX_IR_FILE_BYTES = 16 * 1024 * 1024
 
 NODE_ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,27}$")
+EXTENSION_NAMESPACE_RE = re.compile(r"^[a-z][a-z0-9_]{1,31}$")
+SUPPORTED_EXTENSION_NAMESPACES = frozenset({"creo"})
 FRAME_ORTHO_TOL = 1e-6
 TRANSFORM_ORTHO_TOL = 1e-5
 ZERO_ANCHOR_TOL = 1e-12
@@ -151,6 +155,189 @@ FEATURE_PRODUCERS = frozenset(
 SOLID_OR_SURFACE_PRODUCERS = (
     BODY_PRODUCERS | SURFACE_PRODUCERS | frozenset({"loft", "thicken", "combine"})
 )
+
+
+def crosscad_ir_contract_version() -> str:
+    """Return the pinned MIT ``crosscad-ir`` canonical contract package version."""
+    return str(crosscad_ir.__version__)
+
+
+def _select_crosscad_ir_profile(schema_version: str | None, profile_version: str) -> str:
+    if schema_version == PROFILE_120_SCHEMA:
+        return "1.2"
+    if schema_version == SURFACE_SCHEMA or profile_version in (PROFILE_110, PROFILE_VERSION):
+        return "1.1"
+    return "1.0"
+
+
+_PATH_TOKEN_RE = re.compile(r"\.([A-Za-z_][A-Za-z0-9_]*)|\[(\d+)\]")
+
+
+def _resolve_json_path(root: Any, path: str) -> Any:
+    if not path.startswith("$"):
+        return None
+    cur: Any = root
+    for m in _PATH_TOKEN_RE.finditer(path[1:]):
+        key, idx_s = m.groups()
+        if key is not None:
+            if not isinstance(cur, dict) or key not in cur:
+                return None
+            cur = cur[key]
+        else:
+            idx = int(idx_s)
+            if not isinstance(cur, list) or not (0 <= idx < len(cur)):
+                return None
+            cur = cur[idx]
+    return cur
+
+
+def _is_creo_circle_anchor(obj: Any) -> bool:
+    return isinstance(obj, dict) and (
+        obj.get("kind") == "circle" or "center" in obj or "center_mm" in obj
+    )
+
+
+def _node_path_prefix(path: str) -> str | None:
+    m = re.match(r"^(\$\.nodes\[\d+\])", path)
+    return m.group(1) if m else None
+
+
+def _merge_crosscad_ir_contract_checks(
+    graph: dict[str, Any],
+    *,
+    schema_version: str | None,
+    profile_version: str,
+    allow_external_refs: bool,
+    infer_missing_datum_frames: bool,
+    errors: list[dict[str, Any]],
+    gaps: list[dict[str, Any]],
+    compatibility: list[dict[str, Any]],
+) -> None:
+    """Layer 1 contract check delegated to MIT ``crosscad_ir.validate()`` (CR-02)."""
+    nodes = graph.get("nodes")
+    if isinstance(nodes, list) and any(
+        isinstance(n, dict) and not isinstance(n.get("type"), str) for n in nodes
+    ):
+        # Creo already emitted UNKNOWN_NODE_TYPE for non-string node.type;
+        # guard against crosscad_ir@1.1.2 hashing non-string node.type.
+        return
+
+    cx_profile = _select_crosscad_ir_profile(schema_version, profile_version)
+    cx_report = crosscad_ir.validate(
+        graph,
+        profile=cx_profile,
+        allow_external_refs=allow_external_refs,
+    )
+    covered_paths: set[str] = {
+        str(item["path"]) for item in (*errors, *gaps) if isinstance(item.get("path"), str)
+    }
+    covered_nodes: set[str] = {
+        p for item in (*errors, *gaps) if (p := _node_path_prefix(str(item.get("path") or "")))
+    }
+    has_creo_120_preview = isinstance(nodes, list) and any(
+        isinstance(n, dict) and n.get("type") in NEW_PROFILE_120 for n in nodes
+    )
+    compat_by_id = {
+        item.get("node_id"): item for item in compatibility if isinstance(item.get("node_id"), str)
+    }
+
+    for err in cx_report.errors:
+        code = str(err.get("code") or "")
+        path = str(err.get("path") or "$")
+        msg = str(err.get("message") or "")
+        node_id = err.get("node_id") if isinstance(err.get("node_id"), str) else None
+        node_prefix = _node_path_prefix(path)
+
+        if path in covered_paths:
+            continue
+
+        # Preserve Creo's specific per-node error or GAP (e.g. CROSSCAD_GAP_REJECTED)
+        # while still enforcing hard Layer 1 bans such as TOPOLOGY_INDEX_IN_EXCHANGE.
+        if (
+            node_prefix is not None
+            and node_prefix in covered_nodes
+            and code != "TOPOLOGY_INDEX_IN_EXCHANGE"
+        ):
+            continue
+
+        if code == "FORWARD_OR_UNKNOWN_REF":
+            if allow_external_refs:
+                continue
+            target_node = _resolve_json_path(graph, node_prefix) if node_prefix else None
+            if isinstance(target_node, dict) and target_node.get("type") in ("loft", "sweep"):
+                # Ext-tier loft/sweep ref preconditions are reported as GAP_EXT_PRECONDITION_FAILED
+                # so callers receive CROSSCAD_GAP_REJECTED and never false-accept forward refs.
+                _issue(
+                    gaps,
+                    code="GAP_EXT_PRECONDITION_FAILED",
+                    path=path,
+                    node_id=node_id,
+                    message=msg,
+                    hint="Reference only earlier sketch/path nodes in loft/sweep.",
+                )
+                covered_paths.add(path)
+                if (
+                    node_id
+                    and node_id in compat_by_id
+                    and compat_by_id[node_id].get("status") == "validated"
+                ):
+                    compat_by_id[node_id]["status"] = "gap"
+                    compat_by_id[node_id]["reason_code"] = "GAP_EXT_PRECONDITION_FAILED"
+                    compat_by_id[node_id]["hint"] = msg
+                continue
+
+        if code == "MISSING_SKETCH_FRAME":
+            target_node = _resolve_json_path(graph, node_prefix) if node_prefix else None
+            if isinstance(target_node, dict):
+                ref_obj = target_node.get("ref")
+                if isinstance(ref_obj, dict) and ref_obj.get("frame") is not None:
+                    continue
+                if infer_missing_datum_frames and infer_datum_frame(ref_obj) is not None:
+                    continue
+
+        if code in ("CROSSCAD_PROFILE_INVALID", "SCHEMA_VALIDATION_ERROR"):
+            if any(
+                p.startswith(path + ".")
+                or p.startswith(path + "[")
+                or path.startswith(p + ".")
+                or path.startswith(p + "[")
+                for p in covered_paths
+            ):
+                continue
+            if "'near' is a required property" in msg and _is_creo_circle_anchor(
+                _resolve_json_path(graph, path)
+            ):
+                continue
+
+        if schema_version == PROFILE_120_SCHEMA and has_creo_120_preview:
+            # Pre-03: until CrossCAD-IR@v1.2.0 finalizes whether surface_cut / var_fillet
+            # enter profile-1.2.0.json, exempt only those two Creo preview node types while
+            # enforcing all other Profile 1.2 rules (extrude_direction_basis, extensions, etc.).
+            target_node = _resolve_json_path(graph, node_prefix) if node_prefix else None
+            if (
+                isinstance(target_node, dict)
+                and target_node.get("type") in NEW_PROFILE_120
+                and code
+                in ("UNKNOWN_NODE_TYPE", "CROSSCAD_PROFILE_INVALID", "SCHEMA_VALIDATION_ERROR")
+            ):
+                continue
+
+        _issue(
+            errors,
+            code=code,
+            path=path,
+            node_id=node_id,
+            message=msg,
+        )
+        covered_paths.add(path)
+        if (
+            node_id
+            and node_id in compat_by_id
+            and compat_by_id[node_id].get("status") == "validated"
+        ):
+            compat_by_id[node_id]["status"] = "error"
+            compat_by_id[node_id]["reason_code"] = code
+            compat_by_id[node_id]["hint"] = msg
 
 
 def default_profile_version(schema_version: str | None) -> str:
@@ -550,6 +737,161 @@ def _check_anchor(
                 "Provide a non-origin interior sample point, or for a verified symmetric/planar "
                 "face centered at the world origin explicitly set origin_anchor_verified=true."
             ),
+        )
+
+
+def _collect_extension_entries(graph: dict[str, Any]) -> list[tuple[str, str, str | None]]:
+    """Collect ``(namespace, json_path, node_id)`` entries across graph and node extensions."""
+    found: list[tuple[str, str, str | None]] = []
+
+    def _scan_ext_obj(ext_obj: Any, base_path: str, node_id: str | None) -> None:
+        if not isinstance(ext_obj, dict):
+            return
+        for ns, payload in ext_obj.items():
+            if not isinstance(ns, str):
+                continue
+            ns_path = f"{base_path}.{ns}"
+            if isinstance(payload, dict) and payload:
+                for key in sorted(payload.keys()):
+                    found.append((ns, f"{ns_path}.{key}", node_id))
+            else:
+                found.append((ns, ns_path, node_id))
+
+    _scan_ext_obj(graph.get("extensions"), "$.extensions", None)
+    nodes = graph.get("nodes")
+    if isinstance(nodes, list):
+        for idx, node in enumerate(nodes):
+            if not isinstance(node, dict):
+                continue
+            nid = node.get("id") if isinstance(node.get("id"), str) else None
+            _scan_ext_obj(node.get("extensions"), f"$.nodes[{idx}].extensions", nid)
+    return found
+
+
+def _check_extensions(
+    graph: dict[str, Any],
+    *,
+    schema_version: str | None,
+    errors: list[dict[str, Any]],
+    warnings: list[dict[str, Any]],
+) -> None:
+    """CR-03: validate ``extensions_used`` / ``extensions_required`` and foreign namespaces."""
+    used_set: set[str] = set()
+    req_set: set[str] = set()
+
+    for field_name, target_set in (
+        ("extensions_used", used_set),
+        ("extensions_required", req_set),
+    ):
+        raw_val = graph.get(field_name)
+        if raw_val is None:
+            continue
+        if not isinstance(raw_val, list):
+            _issue(
+                errors,
+                code="INVALID_FIELD_TYPE",
+                path=f"$.{field_name}",
+                message=f"{field_name} must be an array of namespace strings.",
+            )
+            continue
+        for idx, item in enumerate(raw_val):
+            if not isinstance(item, str) or not EXTENSION_NAMESPACE_RE.match(item):
+                _issue(
+                    errors,
+                    code="INVALID_ENUM",
+                    path=f"$.{field_name}[{idx}]",
+                    message=(f"{field_name}[{idx}]={item!r} must match ^[a-z][a-z0-9_]{{1,31}}$."),
+                )
+            else:
+                target_set.add(item)
+
+    if graph.get("extensions") is not None and not isinstance(graph.get("extensions"), dict):
+        _issue(
+            errors,
+            code="INVALID_FIELD_TYPE",
+            path="$.extensions",
+            message="extensions must be a JSON object keyed by namespace.",
+        )
+
+    for ns in sorted(req_set - used_set):
+        _issue(
+            errors,
+            code="EXTENSION_UNDECLARED",
+            path="$.extensions_required",
+            message=f"Namespace '{ns}' in extensions_required must also appear in extensions_used.",
+            hint=f"Add '{ns}' to extensions_used so extensions_required is a subset of extensions_used.",
+        )
+
+    entries = _collect_extension_entries(graph)
+    paths_by_ns: dict[str, list[str]] = {}
+    for ns, epath, nid in entries:
+        paths_by_ns.setdefault(ns, []).append(epath)
+        if not EXTENSION_NAMESPACE_RE.match(ns):
+            _issue(
+                errors,
+                code="INVALID_ENUM",
+                path=epath,
+                node_id=nid,
+                message=f"Extension namespace '{ns}' must match ^[a-z][a-z0-9_]{{1,31}}$.",
+            )
+            continue
+        if ns not in used_set:
+            if schema_version == PROFILE_120_SCHEMA:
+                _issue(
+                    errors,
+                    code="EXTENSION_UNDECLARED",
+                    path=epath,
+                    node_id=nid,
+                    message=(
+                        f"Extension namespace '{ns}' used at {epath} without declaring it "
+                        "in extensions_used."
+                    ),
+                    hint=f"Declare '{ns}' in extensions_used (and extensions_required if geometry-affecting).",
+                )
+            else:
+                _issue(
+                    warnings,
+                    code="EXTENSION_UNDECLARED",
+                    path=epath,
+                    node_id=nid,
+                    message=(
+                        f"Extension namespace '{ns}' at {epath} is not listed in extensions_used "
+                        "(required in Profile >= 1.2)."
+                    ),
+                )
+
+    for ns in sorted(req_set - SUPPORTED_EXTENSION_NAMESPACES):
+        key_paths = paths_by_ns.get(ns) or ["$.extensions_required"]
+        errors.append(
+            {
+                "code": "EXTENSION_REQUIRED_UNSUPPORTED",
+                "path": "$.extensions_required",
+                "namespace": ns,
+                "paths": key_paths,
+                "message": (
+                    f"Required foreign extension namespace '{ns}' is unsupported by Creo adapter "
+                    f"(keys: {', '.join(key_paths)})."
+                ),
+                "hint": (
+                    f"Remove '{ns}' from extensions_required if non-essential, or run on the "
+                    f"'{ns}' CAD adapter."
+                ),
+            }
+        )
+
+    for ns in sorted((used_set - req_set) - SUPPORTED_EXTENSION_NAMESPACES):
+        key_paths = paths_by_ns.get(ns) or ["$.extensions_used"]
+        warnings.append(
+            {
+                "code": f"EXTENSION_IGNORED:{ns}",
+                "reason_code": "EXTENSION_IGNORED",
+                "namespace": ns,
+                "paths": key_paths,
+                "message": (
+                    f"Ignored non-required foreign extension namespace '{ns}' "
+                    f"(keys: {', '.join(key_paths)})."
+                ),
+            }
         )
 
 
@@ -1220,6 +1562,18 @@ def validate_profile(
             message="source_cad must be a string when present.",
         )
 
+    for item, path in [(graph, "$")] + [
+        (n, f"$.nodes[{i}]")
+        for i, n in enumerate(graph["nodes"] if isinstance(graph.get("nodes"), list) else [])
+        if isinstance(n, dict)
+    ]:
+        if item.get("required_relations"):
+            _issue(
+                errors,
+                code="UNSUPPORTED_REQUIRED_RELATION",
+                path=path + ".required_relations",
+                message="Required relations cannot be preserved by this compiler.",
+            )
     basis = graph.get("extrude_direction_basis")
     if basis is not None and basis not in ("sketch_frame", "canonical_datum"):
         _issue(
@@ -1231,6 +1585,23 @@ def validate_profile(
                 f"(got {basis!r})."
             ),
         )
+    elif basis is None and schema_version == PROFILE_120_SCHEMA:
+        _issue(
+            errors,
+            code="MISSING_EXTRUDE_DIRECTION_BASIS",
+            path="$.extrude_direction_basis",
+            message=(
+                "Profile 1.2 (crosscad-ir/1.2) requires explicit extrude_direction_basis "
+                "('sketch_frame' recommended)."
+            ),
+        )
+
+    _check_extensions(
+        graph,
+        schema_version=schema_version,
+        errors=errors,
+        warnings=warnings,
+    )
 
     nodes = graph.get("nodes")
     if not isinstance(nodes, list) or not nodes:
@@ -1626,8 +1997,13 @@ def validate_profile(
                             message="region_anchors entry must be an object.",
                         )
                         continue
-                    is_interior = any(k in ra for k in ("point_2d", "point_3d", "near")) and not (
-                        "center" in ra and "edge_count" in ra and "perimeter" in ra
+                    is_interior = (
+                        any(
+                            k in ra
+                            for k in ("interior_point", "interior_point_3d", "point_2d", "point_3d")
+                        )
+                        or "near" in ra
+                        and not ("center" in ra and "edge_count" in ra and "perimeter" in ra)
                     )
                     if is_interior:
                         if "point_2d" in ra and ra["point_2d"] is not None:
@@ -2784,6 +3160,17 @@ def validate_profile(
 
         if nid_key:
             seen[nid_key] = ntype
+
+    _merge_crosscad_ir_contract_checks(
+        graph,
+        schema_version=schema_version,
+        profile_version=profile_version,
+        allow_external_refs=allow_external_refs,
+        infer_missing_datum_frames=infer_missing_datum_frames,
+        errors=errors,
+        gaps=gaps,
+        compatibility=compatibility,
+    )
 
     return ProfileReport(
         ok=(not errors and not gaps),

@@ -60,6 +60,14 @@ async def creo_server_info() -> dict[str, Any]:
     source_version = _read_source_version() or _facade.VERSION
     source_changed = _facade._source_fingerprints() != _facade._LOADED_FINGERPRINTS
     from creo_mechdog import skill_sync
+    from creo_mechdog.crosscad.exporter import DEFAULT_SCHEMA_VERSION
+    from creo_mechdog.crosscad.profile import crosscad_ir_contract_version
+
+    export_default = (
+        DEFAULT_SCHEMA_VERSION.split("/", 1)[-1]
+        if "/" in DEFAULT_SCHEMA_VERSION
+        else DEFAULT_SCHEMA_VERSION
+    )
 
     skill_sync_state = dict(skill_sync.last_sync_state())
     if source_version != _facade.VERSION:
@@ -84,6 +92,13 @@ async def creo_server_info() -> dict[str, Any]:
         "units": {"length": "mm", "angle": "deg"},
         "creo_root": cfg.get("creo_root"),
         "skill_sync": skill_sync_state,
+        "crosscad": {
+            "package_version": crosscad_ir_contract_version(),
+            "profiles_supported": ["1.2", "1.1", "1.0"],
+            "export_default": export_default,
+            "extensions_namespace": "creo",
+            "conformance_level": "L2",
+        },
     }
     if source_changed:
         payload["warnings"] = [

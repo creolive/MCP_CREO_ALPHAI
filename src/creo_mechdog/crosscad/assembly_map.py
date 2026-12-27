@@ -586,6 +586,7 @@ def extract_creo_assembly_poses(inspect_data: dict[str, Any]) -> list[dict[str, 
             not isinstance(mat, list)
             or len(mat) != 4
             or any(not isinstance(r, list) or len(r) != 4 for r in mat)
+            or any(not is_finite_number(v) for row in mat for v in row)
         ):
             out.append(
                 {
@@ -606,6 +607,9 @@ def extract_creo_assembly_poses(inspect_data: dict[str, Any]) -> list[dict[str, 
                 "feature_id": item.get("feature_id"),
                 "model_name": item.get("model_name"),
                 "model_type": item.get("model_type"),
+                "model_id": item.get("model_id"),
+                "revision": item.get("revision"),
+                "instance_id": item.get("instance_id"),
                 "packaged": bool(item.get("packaged", False)),
                 "underconstrained": bool(item.get("underconstrained", False)),
                 "missing": False,
@@ -1185,7 +1189,7 @@ def verify_reopened_assembly_instances(
     built_registry: Mapping[str, Mapping[str, Any]],
     trans_tol_mm: float = 0.01,
     rot_deg_tol: float = 0.01,
-    saved_reloaded: bool = True,
+    saved_reloaded: bool = False,
     require_mates: bool = False,
 ) -> dict[str, Any]:
     """Verify every instance's definition, revision, and composed world pose after reopen.
@@ -1201,7 +1205,7 @@ def verify_reopened_assembly_instances(
     root_key = str(payload.get("root") or "")
     mates_state = "unverified" if require_mates else "not_requested"
 
-    if not saved_reloaded:
+    if saved_reloaded is not True:
         return {
             "status": "built_unverified",
             "reason": "SAVED_RELOAD_NOT_VERIFIED",
@@ -1265,7 +1269,73 @@ def verify_reopened_assembly_instances(
                 }
             )
             return
-        for exp_n, act_c in zip(exp_nodes, act_comps):
+        remaining = list(act_comps)
+        for exp_n in exp_nodes:
+            # Match stable instance IDs first. Without them require unique
+            # definition + local pose, never the enumeration position.
+            dk = exp_n["source"]["doc_key"]
+            reg = built_registry.get(dk) or {}
+            parsed = parse_component_transform(
+                exp_n["transform"], rotation_order=exp_n.get("rotation_order")
+            )
+            # A snapshot alias is usable only when the independent reopen
+            # manifest binds this exact path, component feature and revision.
+            path = "/".join([*path_prefix, exp_n["id"]])
+            binding = (reg.get("reopened_instances") or {}).get(path)
+            if (
+                isinstance(binding, Mapping)
+                and binding.get("doc_key") == dk
+                and binding.get("model_id") == reg.get("model_id")
+                and binding.get("revision") == reg.get("revision")
+                and binding.get("snapshot_name")
+                and binding.get("feature_id") is not None
+            ):
+                bound = [
+                    a
+                    for a in remaining
+                    if a.get("feature_id") == binding["feature_id"]
+                    and a.get("model_name") == binding["snapshot_name"]
+                ]
+                if len(bound) == 1:
+                    for field in ("model_id", "revision"):
+                        if bound[0].get(field) is None:
+                            bound[0][field] = binding[field]
+            keyed = any(a.get("instance_id") is not None for a in act_comps)
+            if not keyed and (
+                not reg.get("model_id") or not any(a.get("model_id") for a in remaining)
+            ):
+                errors.append(
+                    {"code": "AMBIGUOUS_INSTANCE", "doc_key": asm_key, "node": exp_n["id"]}
+                )
+                return
+            if keyed:
+                candidates = [a for a in remaining if a.get("instance_id") == exp_n["id"]]
+            else:
+                candidates = [
+                    a
+                    for a in remaining
+                    if not a.get("missing")
+                    and a.get("model_id") == reg.get("model_id")
+                    and math.dist(a["translation_mm"], parsed.translation_mm) <= trans_tol_mm
+                    and all(
+                        abs(v - w) <= math.radians(rot_deg_tol) + 1e-9
+                        for v, w in zip(
+                            [v for row in a["rotation_matrix_col_vec"] for v in row],
+                            [v for row in parsed.rotation_matrix_col_vec for v in row],
+                        )
+                    )
+                ]
+            if len(candidates) != 1:
+                errors.append(
+                    {
+                        "code": "AMBIGUOUS_INSTANCE" if candidates else "INSTANCE_NOT_MATCHED",
+                        "doc_key": asm_key,
+                        "node": exp_n["id"],
+                    }
+                )
+                return
+            act_c = candidates[0]
+            remaining.remove(act_c)
             nid = str(exp_n.get("id") or "")
             child_key = str(((exp_n.get("source") or {}).get("doc_key")) or "")
             inst_path = "/".join([*path_prefix, nid])
@@ -1317,6 +1387,16 @@ def verify_reopened_assembly_instances(
         ref_issue: str | None = None
         exp_mname = reg.get("model_name")
         allowed_mnames = reg.get("allowed_model_names")
+        snapshot = (reg.get("reopened_instances") or {}).get(ipath)
+        if (
+            isinstance(snapshot, Mapping)
+            and snapshot.get("doc_key") == dk
+            and snapshot.get("model_id") == reg.get("model_id")
+            and snapshot.get("revision") == reg.get("revision")
+            and snapshot.get("feature_id") == act.get("feature_id")
+            and snapshot.get("snapshot_name")
+        ):
+            allowed_mnames = [snapshot["snapshot_name"]]
         act_mname = act.get("model_name")
         if act_mname and isinstance(allowed_mnames, (list, tuple, set)):
             allowed_low = {str(x).lower() for x in allowed_mnames if x}
@@ -1335,12 +1415,7 @@ def verify_reopened_assembly_instances(
             ref_issue = f"INSTANCE_REFERENCE_MISMATCH: expected model_id={exp_mid}, got {act_mid}"
         exp_rev = reg.get("revision")
         act_rev = act.get("revision")
-        if (
-            ref_issue is None
-            and exp_rev is not None
-            and act_rev is not None
-            and int(act_rev) != int(exp_rev)
-        ):
+        if ref_issue is None and exp_rev is not None and act_rev is not None and act_rev != exp_rev:
             ref_issue = f"INSTANCE_REVISION_MISMATCH: expected rev={exp_rev}, got {act_rev}"
 
         t_err = math.sqrt(
@@ -1381,6 +1456,15 @@ def verify_reopened_assembly_instances(
                     "rot_angle_err_deg": round(r_err_deg, 6),
                 }
             )
+        elif not exp_mid or not act_mid or type(exp_rev) is not int or type(act_rev) is not int:
+            inst_reports.append(
+                {
+                    "instance_path": ipath,
+                    "doc_key": dk,
+                    "status": "MISSING_EVIDENCE",
+                    "reason": "REFERENCE_OR_REVISION_MISSING",
+                }
+            )
         else:
             inst_reports.append(
                 {
@@ -1394,9 +1478,13 @@ def verify_reopened_assembly_instances(
                 }
             )
 
-    if errors or failed_count:
+    if errors and all(e["code"] == "AMBIGUOUS_INSTANCE" for e in errors):
+        status, reason = "built_unverified", "AMBIGUOUS_INSTANCE"
+    elif errors or failed_count:
         status = "failed"
         reason = errors[0]["code"] if errors else "INSTANCE_VERIFICATION_FAILED"
+    elif any(x["status"] == "MISSING_EVIDENCE" for x in inst_reports):
+        status, reason = "built_unverified", "REFERENCE_OR_REVISION_MISSING"
     else:
         status = "geometry_verified"
         reason = None

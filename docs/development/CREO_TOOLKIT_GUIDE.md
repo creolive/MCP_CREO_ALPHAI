@@ -18,7 +18,7 @@ $creo-mechdog-dev 为当前项目扩展一项曲面建模操作，先核对本�
 
 [skill 入口](../../.agents/skills/creo-mechdog-dev/SKILL.md) 的描述也允许在匹配的开发任务中自动选用；是否实际选用由宿主决定。其他开发客户端可以直接读取本文和 AGENTS，不假定它们识别同一个 skill 目录。首版面向 **Git 检出的项目**，现有源码 ZIP 打包规则未增加 `.agents/skills/`。
 
-若用户只要求 WorkBuddy 黑盒验收或测试提示词，按 AGENTS 的 WorkBuddy 约定处理，不用本文引导它读取 SDK、源码、配置或运行本地脚本。本文中的离线命令属于开发者工作流。
+纯黑盒与通用测试提示词仅用公开资料。项目评估可只读查证，开发与验收按 AGENTS 及开发入口执行。DEV-140 已取消强制 WorkBuddy 人工抽检。
 
 ## 2. 官方资料在哪里
 

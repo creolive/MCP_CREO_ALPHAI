@@ -20,6 +20,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 .venv/Scripts/python.exe tools/check_doc_links.py                            # 改了文档或台账后运行
 .venv/Scripts/python.exe tools/check_doc_drift.py                            # 检查文档/配方/skill 中的 op 是否与 schema 漂移
 .venv/Scripts/python.exe tools/check_backlog_counts.py                       # 台账 ID 计数
+.venv/Scripts/python.exe -m creo_mechdog.crosscad conformance-adapter --help # CrossCAD-IR L1/L2 黑盒合规适配器（不连 Creo）
 .venv/Scripts/python.exe tools/test_mcp.py --offline                         # MCP 契约离线回归（dev_check 已含，单独跑用于定位）
 .venv/Scripts/python.exe tools/mcp_gate.py                                   # 几何回归与分阶段测速门禁，默认离线；实机加 --live --confirm-session-usable
 .venv/Scripts/python.exe bridge.py build                                     # 编译或复用原生执行器（需本机 SDK 与 MSVC；占 Toolkit 锁，通道忙时立即报 busy）

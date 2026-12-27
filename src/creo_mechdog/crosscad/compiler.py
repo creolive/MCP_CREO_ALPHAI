@@ -3881,7 +3881,9 @@ def compile_sw_graph(
         .strip()
         .lower()
     )
-    skip_sw_datum_flip = (effective_source_cad == "creo") or (direction_basis == "sketch_frame")
+    skip_sw_datum_flip = (
+        (direction_basis == "sketch_frame") if direction_basis else effective_source_cad == "creo"
+    )
 
     errors = list(profile_report.errors)
     gaps = list(profile_report.gaps)
@@ -4145,7 +4147,10 @@ def compile_sw_graph(
         first_node = (errors[0].get("node_id") if errors else None) or (
             gaps[0].get("node_id") if gaps else None
         )
-        code = "CROSSCAD_PROFILE_INVALID" if errors else "CROSSCAD_GAP_REJECTED"
+        if any(e.get("code") == "EXTENSION_REQUIRED_UNSUPPORTED" for e in errors):
+            code = "EXTENSION_REQUIRED_UNSUPPORTED"
+        else:
+            code = "CROSSCAD_PROFILE_INVALID" if errors else "CROSSCAD_GAP_REJECTED"
         summary_parts: list[str] = []
         if errors:
             summary_parts.append(f"{len(errors)} profile error(s)")

@@ -1,5 +1,8 @@
 # D8 装配配合方向、偏置符号与 FEAT-225 锁死标定真值表（Creo 10.0.0.0）
 
+> [!NOTE]
+> **规范唯一事实源已迁移（CR-01）**：跨软件三方配合映射真值表已迁入独立 MIT 契约仓 **[wudahua/CrossCAD-IR](https://github.com/wudahua/CrossCAD-IR)**（[`spec/MATE_MAPPING.md`](https://github.com/wudahua/CrossCAD-IR/blob/main/spec/MATE_MAPPING.md)）。本文件作为 Creo 10.0.0.0 本机实机标定兼容副本保留至 Creo `0.13x`。
+
 - **许可证**：MIT（独立实机标定文档，不含任何第三方专有代码）
 - **标定时间**：2026-12-23
 - **目标内核**：Creo 10.0.0.0（`MCP_CREO_MechDog`，`codex/crosscad-m4-mates` 分支）

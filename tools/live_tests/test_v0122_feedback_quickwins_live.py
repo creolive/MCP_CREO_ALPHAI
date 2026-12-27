@@ -143,7 +143,12 @@ def main() -> None:
     glasses_path = ROOT / "tmp_plans" / "sg_ir_p11_test.json"
     if glasses_path.is_file():
         g_full = json.loads(glasses_path.read_text(encoding="utf-8"))
-        g_full = dict(g_full, schema_version="crosscad-ir/1.2", profile_version="1.2.0")
+        g_full = dict(
+            g_full,
+            schema_version="crosscad-ir/1.2",
+            profile_version="1.2.0",
+            extrude_direction_basis="sketch_frame",
+        )
         try:
             compile_sw_graph(g_full)
             raise AssertionError("Expected 4 remaining GAPs on glasses full graph")
@@ -158,6 +163,7 @@ def main() -> None:
     g_t1 = {
         "schema_version": "crosscad-ir/1.2",
         "profile_version": "1.2.0",
+        "extrude_direction_basis": "sketch_frame",
         "units": "meters",
         "nodes": [
             {
@@ -251,6 +257,7 @@ def main() -> None:
     g_a = {
         "schema_version": "crosscad-ir/1.2",
         "profile_version": "1.2.0",
+        "extrude_direction_basis": "sketch_frame",
         "units": "meters",
         "nodes": [
             _sketch_rect(5.0),
@@ -302,6 +309,7 @@ def main() -> None:
     g_c = {
         "schema_version": "crosscad-ir/1.2",
         "profile_version": "1.2.0",
+        "extrude_direction_basis": "sketch_frame",
         "units": "meters",
         "nodes": [
             sk_c,

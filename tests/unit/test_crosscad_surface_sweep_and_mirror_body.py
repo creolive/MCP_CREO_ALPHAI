@@ -10,6 +10,7 @@ from creo_mechdog.crosscad import CrossCADCompilationError, compile_sw_graph, va
 def _glasses_like_sweep_graph() -> dict:
     return {
         "schema_version": "crosscad-ir/1.2",
+        "extrude_direction_basis": "sketch_frame",
         "units": "meters",
         "nodes": [
             {
@@ -188,11 +189,21 @@ class SurfaceSweepOpenChainTests(unittest.TestCase):
 
 class MirrorBodyC1Tests(unittest.TestCase):
     def _compile(self, nodes):
-        g = {"schema_version": "crosscad-ir/1.2", "units": "meters", "nodes": nodes}
+        g = {
+            "schema_version": "crosscad-ir/1.2",
+            "extrude_direction_basis": "sketch_frame",
+            "units": "meters",
+            "nodes": nodes,
+        }
         return compile_sw_graph(g)
 
     def _gap(self, nodes):
-        g = {"schema_version": "crosscad-ir/1.2", "units": "meters", "nodes": nodes}
+        g = {
+            "schema_version": "crosscad-ir/1.2",
+            "extrude_direction_basis": "sketch_frame",
+            "units": "meters",
+            "nodes": nodes,
+        }
         self.assertTrue(validate_profile(g).ok, validate_profile(g).errors)
         with self.assertRaises(CrossCADCompilationError) as ctx:
             compile_sw_graph(g)
@@ -380,6 +391,7 @@ class MirrorBodyC1Tests(unittest.TestCase):
     def test_merge_solids_non_bool_fails_profile(self):
         g = {
             "schema_version": "crosscad-ir/1.2",
+            "extrude_direction_basis": "sketch_frame",
             "units": "meters",
             "nodes": [
                 _sk("s1"),
@@ -400,7 +412,12 @@ class MirrorBodyC1Tests(unittest.TestCase):
                 },
             ],
         }
-        self.assertFalse(validate_profile(g).ok)
+        report = validate_profile(g)
+        self.assertFalse(report.ok)
+        self.assertTrue(
+            any("merge_solids" in str(e) for e in report.errors),
+            report.errors,
+        )
 
 
 if __name__ == "__main__":
