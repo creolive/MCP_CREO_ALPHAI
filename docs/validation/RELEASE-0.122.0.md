@@ -3,12 +3,12 @@
 - **版本**：`0.122.0`（MINOR）- 上一版本：`0.121.0`（Tag `v0.121.0`，Commit `bdfbdc0f5c5e1eddf9c886752d1d393df6fefd54`）
 - **发布日期**：2026-12-27
 - **GitHub Release**：https://github.com/wudahua/MCP_CREO_MechDog/releases/tag/v0.122.0
-- **远端核对状态**：发布后执行，当前未验证。
+- **远端核对状态**：已验证（GitHub Release `499002994`，非草稿、非 Pre-release；创建于 `2026-12-27T00:12:18Z`，发布于 `2026-12-27T00:12:38Z`；附注标签 `v0.122.0` 对象 `787a76671ab1d483a5dc0899cae82f277f0c7f69`，目标提交 `a44539ba4537d605b01e22429f515cf211b5eccb`；`tools/check_release_assets.py --tag v0.122.0` 退出码 0，输出 `v0.122.0: four assets downloaded and verified; both sidecars match; release body self-proof verified`）。
 - **原生构建**：本版新增 `native/surface_extend.cpp`、`native/body_quilt_delete.cpp` 并修改 `generic_solid.cpp`/`surfaces.cpp`/`generic_api.h`/`generic_dispatch.cpp`，需重编 `creo_worker.exe`（本机验收构建 SHA256：`bfb77ebde1b01eb9d82a5edf11607f8045158cedc72c593461e85a982c390245`）。
 
 ## 四件发布附件
 
-- 源码归档：`MCP_CREO_MechDog-0.122.0-source.zip` 的 SHA256 摘要记在同名 sidecar 文件 `MCP_CREO_MechDog-0.122.0-source.zip.sha256` 中（打包与远端核对后记录于 `docs/development/RELEASE-POSTCHECK-2026-11-07.md`）。
+- 源码归档：`MCP_CREO_MechDog-0.122.0-source.zip`（SHA256 `4fce616475e73c3cf4a55e3f06ae24783520a89a4bd35c1205698f1179d8daee`）的 SHA256 摘要记在同名 sidecar 文件 `MCP_CREO_MechDog-0.122.0-source.zip.sha256` 中（远端四附件核对详情见 `docs/development/RELEASE-POSTCHECK-2026-11-07.md`）。
 - 种子库归档：`MCP_CREO_MechDog-0.122.0-seed-library.zip`（SHA256 `9d71216bae75effea33f21a00b7d9e9fb6a9e881bce2dad5acc7c74ff3627541`）的 SHA256 摘要记在同名 sidecar 文件 `MCP_CREO_MechDog-0.122.0-seed-library.zip.sha256` 与 `docs/seed_package.json` 中。
 
 ## 逐 ID 状态核对
@@ -38,5 +38,7 @@
 
 ## 离线门禁与未测范围
 
-- 离线门禁：`check_native_layout.py`、`dev_check.py`、`check_backlog_counts.py`、`check_doc_links.py`、`check_doc_drift.py`、`check_worktree_clean.py` 在合入提交前全通过（绑定单测报告与远端核对结果于发布后回填）。
+- 绑定全量单测：`tools/test_unit.py`（`run_id=cea0ca6854ee400982cc0fd380c786c8`，提交 `a44539ba4537d605b01e22429f515cf211b5eccb`，`dirty=false`，源码指纹 `33e29c7bbf3b0360cbc78c0ff92f70ca5ca9f30897dd6be3db78a6899b40f736`，`source_file_count=1051`）共登记 `6255` 项，`0` 失败 / `0` 错误 / `14` 跳过，耗时 `465.844s`；`CLEAN_TREE_SMOKE_MODULES` 5 套件解压冒烟在 `tools/package.py` 内实跑通过（1,424 文件）。
+- 其他离线门禁：`check_native_layout.py`、`check_backlog_counts.py`、`check_doc_links.py`、`check_doc_drift.py`、`check_worktree_clean.py`、`check_release_records.py --version 0.122.0`、`ruff check` 与 `clang-format --dry-run --Werror` 均退出码 0。
+- 注：`test_v0122_surface_tier1_live.py` 在递增 `version.py` 至 `0.122.0` 之前执行（因此门控提示串摘要曾显示 `0.121.0`）；此后仅执行 `clang-format` 排版与 `DeleteBodyOp.bodies` 的 `StrictInt` 收紧，无语义或 C++ 逻辑变更。
 - 未测范围：Creo 9 / 12.4 跨版本复测、本轮未重跑全量 56 场景黑盒（上版 `v0.121.0` `run_id=e21456` 56/56 全绿）、`FEAT-257` 独立机器 B / SW 消费端跨端复核。
