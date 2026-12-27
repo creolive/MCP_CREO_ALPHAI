@@ -1,12 +1,12 @@
 # 统一开发台账（按功能域）
 
-最新正式版 **0.127.0**（2026-12-27 MINOR，公开工具 130 / 默认 compact 20，内置种子 12 枚，内置工程配方 15 篇；合入 `FEAT-257` 含 `native/ir_source_assembly.cpp` 1 行惯量导出并已重编 `creo_worker.exe`）。交付 `DEV-144`（升锁 `crosscad-ir@v1.2.0`、拆除预览豁免、执行 `surface_cut`/`var_fillet` 冻结契约与缺省 `box` 对齐 `front`）、`BUG-379`（手写夹具出处规则与 BR-03/曲面变圆角解析基准）及 `FEAT-257` Creo 侧补证子项（重开截面、快照实例绑定、装配惯量导出、首凸台偏移方向），Creo 10 实机 **7/7** 目标全部 `PASS_CORE_STRICT`（6/6 全非空指标、`final_reload`），服务声明保持 `"L2"`。`DEV-144`/`BUG-379` 已移入[完成档案](BACKLOG_COMPLETED.md)。开放台账当前 **9** 项（正式版既有 `FEAT-123`、`FEAT-032`、`FEAT-257` 3 项，另有未发版分支 `codex/bug380-sunglasses-ir-c1-preview` 上的 6 项本批修复项）。历史交付详情见[完成档案](BACKLOG_COMPLETED.md)。
+最新正式版 **0.127.0**（2026-12-27 MINOR，公开工具 130 / 默认 compact 20，内置种子 12 枚，内置工程配方 15 篇；合入 `FEAT-257` 含 `native/ir_source_assembly.cpp` 1 行惯量导出并已重编 `creo_worker.exe`）。交付 `DEV-144`（升锁 `crosscad-ir@v1.2.0`、拆除预览豁免、执行 `surface_cut`/`var_fillet` 冻结契约与缺省 `box` 对齐 `front`）、`BUG-379`（手写夹具出处规则与 BR-03/曲面变圆角解析基准）及 `FEAT-257` Creo 侧补证子项（重开截面、快照实例绑定、装配惯量导出、首凸台偏移方向），Creo 10 实机 **7/7** 目标全部 `PASS_CORE_STRICT`（6/6 全非空指标、`final_reload`），服务声明保持 `"L2"`。`DEV-144`/`BUG-379` 已移入[完成档案](BACKLOG_COMPLETED.md)。开放台账当前 **10** 项（正式版既有 `FEAT-123`、`FEAT-032`、`FEAT-257` 3 项，另有未发版分支 `codex/bug380-sunglasses-ir-c1-preview` 上的 7 项本批修复项）。历史交付详情见[完成档案](BACKLOG_COMPLETED.md)。
 ## 使用与计数
 
 - **轻量规则（DEV-140）**：本台账只追踪**真正待办或尚未合入发版**的事项，按 9 大功能域分组；日常小缺陷/小改进直接记一行（可不建独立 `docs/work-items/<ID>.md`），仅跨模块/大改动按需建卡。
 - **验收标准**：本地自动化门禁（`tools/dev_check.py` + `tools/blackbox/` 公开 MCP 黑盒 / Creo 10 实机）+ AI Agent 实际建新模型、视觉与几何合理即可关闭；已取消 WorkBuddy 人工黑盒与 Creo 9/12.4 跨版本对照门槛（收到新反馈再开新缺陷）。
 
-当前唯一 ID **9**（BUG **6**、FEAT **3**、DEV **0**）；按功能域统计如下（供 `tools/check_backlog_counts.py` 自检）：
+当前唯一 ID **10**（BUG **7**、FEAT **3**、DEV **0**）；按功能域统计如下（供 `tools/check_backlog_counts.py` 自检）：
 
 | 当前分类 | 唯一 ID 数 |
 | --- | --- |
@@ -17,7 +17,7 @@
 | 曲面、放样与种子库 | 1 |
 | 钣金 | 0 |
 | 装配与干涉 | 0 |
-| 工程图、检测与视觉预览 | 0 |
+| 工程图、检测与视觉预览 | 1 |
 | MCP 协议、IR 与工程治理 | 4 |
 
 ## 草图与约束
@@ -62,6 +62,7 @@
 
 | ID | 优先级 | 状态 | 目标版本 | 简短目标 / 下一步 |
 | --- | --- | --- | --- | --- |
+| BUG-386 | P2 | 分支已修复未发版（已实机验证） | 下一发版版本（分支 codex/bug380-sunglasses-ir-c1-preview） | JPEG `fit="tight"`/`"bbox"` 新增 `fit_scope`（默认 `"solids"`，可选 `"all_geometry"`）：`solids` 模式下 `viewport_model_bbox_mm` 与紧包络按活动非构造实体紧包络计算（`viewport_model_bbox_basis="solid_tessellation"`，纯曲面/装配等无紧实体场景回退并如实标明），不再被辅助曲面/帘面/草图远端点拉偏取景；导出前 `PreviewDatumDisplayGuard` 同时隐藏草图/曲线特征 modelitem（`PRO_FEAT_CURVE`）及未隐藏的 `PRO_CURVE` geomitem，导出后精确恢复原可见状态（`restore_status="restored"`）。已重编 `creo_worker.exe`，Creo 10 实机双图对比验证取景饱满、无青色草图/曲线杂线且二次导出证明第一次已恢复。 |
 
 （历史项归档：`FEAT-013` 已于 `0.111.0` 交付并移入[完成档案](BACKLOG_COMPLETED.md)。）
 ## MCP 协议、IR 与工程治理
@@ -74,6 +75,8 @@
 | BUG-385 | P1 | 分支已修复未发版（已闭环） | 下一发版版本（分支 codex/bug380-sunglasses-ir-c1-preview） | ① 修复 `boolean_bodies`/`combine` 实体独立性误报：`inherited_body_labels` 识别 `extrude`/`revolve`/`sweep`/`loft`/`thicken`/`solidify`/`box` 等 `mode!="add"` 的切除/减料特征标签属于既有体继承别名，`main_body` 引用 `operation="cut"` 节点标签不再误报 `CROSSCAD_BODY_LABEL_NOT_INDEPENDENT`、不再误导改 `merge_result=false`；② 修复 `creo_execute_ir(response_detail="compact")` 离线拒收回执信息丢失：≤8 个 GAP 完整保留全部条目与 `message`、`node_id`，`total_gap_count`/`truncated_gap_count` 如实为 N/0（消除 4 GAP 只剩 2 条且 `message` 缺失）；超量或超预算时先压缩 `hint`（≤160 字符）/换 summary/去 hint，`compatibility[]` 的 gap/error 项在 `profile.py`、`compiler.py` 与 compact 回执中补齐 `message`。 |
 
 ## 近期动态
+
+- 2026-12-27（分支 `codex/bug380-sunglasses-ir-c1-preview`，未发版）：针对 Creo 12.4 / MCP 0.127.0 运动眼镜反馈逐项修复 `BUG-380`~`BUG-386`（共 7 项，本批不升级版本、不发 Release）：① `trim_surface` C1 契约统一与草图帘面直裁、NURBS `knots` 优先（BUG-380）；② `mirror_body` 静态实体别名追踪与独立对称 `thicken` 草图/曲面 op 确定性重放（BUG-381）；③ `thicken` 单侧半厚/总壁厚口径与 `README_REBUILD.md` 警示（BUG-382）；④ skill 两类 GAP 区分、`crosscad-package/1` 与 `.stages.json` 串行 `creo_execute_plan` 配方及包路由回执提示（BUG-383）；⑤ 原生 `mirror` 无 `scope`、不支持 `kind='body'`、`plane.axis` 为法向勘误（BUG-384）；⑥ `combine` 以 cut 标签为 `main_body` 误告警消除与 compact ≤8 GAP 完整 `message` 保留（BUG-385）；⑦ JPEG `fit_scope='solids'` 紧包络取景与草图/曲线导出前临时隐藏后精确恢复（BUG-386，重编 `creo_worker.exe`）。离线全量门禁（`tools/dev_check.py` 含全量单测与 style 基线、`check_backlog_counts.py`、`check_doc_links.py`、`check_doc_drift.py`）通过；Creo 10 实机 5/5 场景通过（证据 `build/live_bug380_386_evidence.json`，全部 `saved_file_reloaded_and_verified=true`）：裁剪+NURBS 帘面保留面积 1569.970 mm²/对称加厚体积 3139.928 mm³，combine cut 别名整件镜像体积 3900→7800 mm³，`thicken` 重放左右镜片体积 3139.932 vs 3139.932 mm³（总 6279.866 mm³、包络 x∈[-31.125,31.125]），JPEG `fit_scope='solids'` 包络不受曲面/草图干扰且二次导出证实显示已恢复，compact 4 GAP 完整保留并输出 `package_route_hint`。未闭合上游协同项（生成器在上游 SW 侧、不在本仓）：`README_REBUILD.md` 模板“总壁厚”措辞修正、导出 `.ir.json` 的 `trim_surface` 补写 `surface_bodies`、导出 `manifest.json` 补写 `creo_ir_direct_supported`/`recommended_route`；发版前 7 项保留在本开放台账，发版后统一移入完成档案。
 
 - 2026-12-27（v0.127.0）：升锁 `crosscad-ir @ git+https://github.com/wudahua/CrossCAD-IR@v1.2.0` 并拆除临时预览豁免，完成 `DEV-144`、`BUG-379` 与 `FEAT-257` Creo 侧补证（`native/ir_source_assembly.cpp` 导出装配 `inertia` 并重编 `creo_worker.exe`）。Profile `1.2.0` 冻结收口（`surface_cut` 仅 `side∈{"positive","negative"}`、`var_fillet` `edges` 必填且 `control_points`/`start_radius+end_radius` 严格互斥、缺省 `box` 基准面统一为 `front` `+Z`）；离线 38 夹具对拍 47/47 零差异、L1 16/16 与 L2 14/14 全通过（0 失败）。Creo 10 实机串行跑通 **7/7** 目标（BR-03 `N1~N4`、`surface_cut_var_fillet.json` 与首次真实 `catia -> creo` 两套 CATIA `v1.1.0` 原生交接包），全部 `PASS_CORE_STRICT`、6/6 全非空指标、`verify_mode="final_reload"`；服务声明保持 `"L2"`。
 

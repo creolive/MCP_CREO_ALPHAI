@@ -103,8 +103,13 @@ async def creo_export_model(
                 "a 3x3 right-handed orthonormal rotation matrix (row-major, v_screen = v_model * M) "
                 "for arbitrary datum-plane or custom views. width_px and height_px each accept "
                 "200–2400 pixels. Optional fit ('default' | 'tight' | 'bbox', where 'tight'/'bbox' "
-                "applies a 1.8x tight framing boost), zoom (0.1–20.0, multiplied with fit), and "
-                "target_mm ([x, y, z] model point in mm to center in the viewport)."
+                "frames the model tight envelope), zoom (0.1–20.0, multiplied with fit), and "
+                "target_mm ([x, y, z] model point in mm to center in the viewport). Optional "
+                "fit_scope ('solids' default | 'all_geometry'): 'tight'/'bbox' and "
+                "viewport_model_bbox_mm use active non-construction solid body tight bounds "
+                "for 'solids' (falling back to solid outline for pure-surface/assembly models), "
+                "and 'all_geometry' uses the full model outline. Sketch/curve features and datum "
+                "axes are temporarily hidden during rasterization and restored afterwards."
             )
         ),
     ] = None,
