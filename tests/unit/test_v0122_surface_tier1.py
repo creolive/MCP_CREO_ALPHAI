@@ -200,6 +200,7 @@ class CrossCADProfile120Tests(unittest.TestCase):
     def test_cascaded_trim_surface_to_thicken(self):
         graph = {
             "schema_version": "crosscad-ir/1.2",
+            "extrude_direction_basis": "sketch_frame",
             "units": "meters",
             "nodes": [
                 {
@@ -273,6 +274,7 @@ class CrossCADProfile120Tests(unittest.TestCase):
     def test_surface_cut_and_var_fillet_lowering(self):
         graph = {
             "schema_version": "crosscad-ir/1.2",
+            "extrude_direction_basis": "sketch_frame",
             "units": "meters",
             "nodes": [
                 {

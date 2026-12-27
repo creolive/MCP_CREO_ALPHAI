@@ -3909,7 +3909,10 @@ def compile_sw_graph(
         first_node = (errors[0].get("node_id") if errors else None) or (
             gaps[0].get("node_id") if gaps else None
         )
-        code = "CROSSCAD_PROFILE_INVALID" if errors else "CROSSCAD_GAP_REJECTED"
+        if any(e.get("code") == "EXTENSION_REQUIRED_UNSUPPORTED" for e in errors):
+            code = "EXTENSION_REQUIRED_UNSUPPORTED"
+        else:
+            code = "CROSSCAD_PROFILE_INVALID" if errors else "CROSSCAD_GAP_REJECTED"
         summary_parts: list[str] = []
         if errors:
             summary_parts.append(f"{len(errors)} profile error(s)")
