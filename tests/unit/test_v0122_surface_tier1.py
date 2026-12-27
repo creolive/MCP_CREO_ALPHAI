@@ -271,8 +271,8 @@ class CrossCADProfile120Tests(unittest.TestCase):
         with self.assertRaises(CrossCADCompilationError):
             compile_sw_graph(bad_graph)
 
-    def test_surface_cut_and_var_fillet_lowering(self):
-        graph = {
+    def _cut_and_fillet_graph(self):
+        return {
             "schema_version": "crosscad-ir/1.2",
             "extrude_direction_basis": "sketch_frame",
             "units": "meters",
@@ -325,6 +325,62 @@ class CrossCADProfile120Tests(unittest.TestCase):
                 },
             ],
         }
+
+    def test_cut_direction_fields(self):
+        for fields, expected in (
+            ({}, "positive"),
+            ({"flip_side": False}, "positive"),
+            ({"flip_side": True}, "negative"),
+            ({"side": "positive"}, "positive"),
+            ({"side": "negative"}, "negative"),
+            ({"side": "side1"}, "positive"),
+            ({"side": "side2"}, "negative"),
+            ({"side": "flip"}, "negative"),
+        ):
+            with self.subTest(fields=fields):
+                graph = self._cut_and_fillet_graph()
+                cut = graph["nodes"][-2]
+                del cut["flip_side"]
+                cut.update(fields)
+                ops = compile_sw_graph(graph).operations
+                self.assertEqual(next(o for o in ops if o.get("label") == "sc1")["side"], expected)
+        for fields in ({"flip_side": 1}, {"side": "up"}):
+            with self.subTest(fields=fields):
+                graph = self._cut_and_fillet_graph()
+                graph["nodes"][-2].update(fields)
+                self.assertFalse(validate_profile(graph).ok)
+
+    def test_var_fillet_radius_forms(self):
+        controls = [{"point": [0.04, 0.03, 0], "radius": 0.001}, {"ratio": 1, "radius": 0.003}]
+        for fields in (
+            {"control_points": controls},
+            {"radii": controls},
+            {"start_radius": 0.001, "end_radius": 0.003},
+        ):
+            with self.subTest(fields=fields):
+                graph = self._cut_and_fillet_graph()
+                blend = graph["nodes"][-1]
+                del blend["control_points"]
+                blend.update(fields)
+                ops = compile_sw_graph(graph).operations
+                radii = next(o for o in ops if o.get("label") == "vf1")["variable_radii"]
+                first = {"ratio": 0.0} if "start_radius" in fields else {"point": [40.0, 30.0, 0.0]}
+                self.assertEqual(radii, [dict(first, radius=1.0), {"ratio": 1.0, "radius": 3.0}])
+        for fields in (
+            {},
+            {"start_radius": 0.001},
+            {"radii": controls[:1]},
+            {"control_points": []},
+        ):
+            with self.subTest(fields=fields):
+                graph = self._cut_and_fillet_graph()
+                blend = graph["nodes"][-1]
+                del blend["control_points"]
+                blend.update(fields)
+                self.assertFalse(validate_profile(graph).ok)
+
+    def test_surface_cut_and_var_fillet_lowering(self):
+        graph = self._cut_and_fillet_graph()
         rep = validate_profile(graph)
         self.assertTrue(rep.ok, rep.errors + rep.gaps)
         compiled = compile_sw_graph(graph)

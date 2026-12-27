@@ -32,6 +32,18 @@ FIXTURES = {
 }
 
 
+def evidence_source(digest, source_cad=None):
+    """IR source_cad selects modeling conventions, not proof of an export."""
+    if source_cad == "hand_authored":
+        return source_cad
+    if source_cad is not None:
+        raise ValueError("Only hand_authored may override reviewed provenance")
+    # CrossCAD-IR PR #7 confirmed these exact two SolidWorks inputs.
+    if FIXTURES.get(digest) in ("F3", "F6"):
+        return "solidworks"
+    return "hand_authored"
+
+
 def tensor(xx, yy, zz, xy=0.0, xz=0.0, yz=0.0):
     return dict(Ixx=xx, Iyy=yy, Izz=zz, Ixy=xy, Ixz=xz, Iyz=yz, inertia_product_sign="physics")
 
@@ -165,6 +177,7 @@ def generate(
     mass_properties=None,
     inspection=None,
     approximated=False,
+    source_cad=None,
 ):
     fixture = fixture.resolve()
     digest = sha256_file(fixture)
@@ -183,7 +196,7 @@ def generate(
         evidence_schema="crosscad-evidence/1",
         fixture=fixture.relative_to(repo_root.resolve()).as_posix(),
         fixture_sha256=digest,
-        link=dict(source_cad=read(fixture)["source_cad"], target_cad="creo"),
+        link=dict(source_cad=evidence_source(digest, source_cad), target_cad="creo"),
         target=dict(
             cad_version=cad_version,
             server=f"MCP_CREO_MechDog {VERSION}",
@@ -275,6 +288,11 @@ def main():
     parser.add_argument("--inspection", type=Path)
     parser.add_argument("--baseline", type=Path)
     parser.add_argument("--approximated", action="store_true")
+    parser.add_argument(
+        "--source-cad",
+        choices=["hand_authored"],
+        help="Force hand_authored even for reviewed exports. Unverified inputs default to hand_authored.",
+    )
     args = parser.parse_args()
     if len(args.fixtures) > 1 and (args.receipt or args.baseline):
         parser.error("One fixture per receipt or external baseline")
@@ -286,7 +304,7 @@ def main():
         fixture.resolve().relative_to(args.repo_root.resolve())
         if not args.baseline:
             analytic_baseline(sha256_file(fixture))
-        source = read(fixture)["source_cad"]
+        source = evidence_source(sha256_file(fixture), args.source_cad)
         name = f"{datetime.now():%Y%m%d}-{fixture.stem}-{source}-creo.json"
         output = args.output_dir / name
         if output.exists():
@@ -303,6 +321,7 @@ def main():
             repo_root=args.repo_root,
             cad_version=args.cad_version,
             operator=args.operator,
+            source_cad=args.source_cad,
             baseline=args.baseline,
             mass_properties=mass,
             inspection=read(args.inspection) if args.inspection else None,

@@ -5,10 +5,11 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from crosscad_ir.evidence import verify_file
 
-from tools.crosscad_evidence import generate, measure
+from tools.crosscad_evidence import FIXTURES, evidence_source, generate, main, measure
 
 
 class EvidenceTest(unittest.TestCase):
@@ -71,6 +72,60 @@ class EvidenceTest(unittest.TestCase):
             self.run_case()
         self.fixture.write_bytes(b"{}")
         self.assertTrue(verify_file(self.output, repo_root=self.root))
+
+    def test_unverified_source_is_hand_authored(self):
+        for graph in (
+            {},
+            {"source_cad": "catia"},
+            {"source_cad": "creo"},
+            {"source_cad": "solidworks"},
+        ):
+            with self.subTest(graph=graph):
+                self.fixture.write_text(json.dumps(graph))
+                self.assertEqual(self.run_case()["link"]["source_cad"], "hand_authored")
+                self.output.unlink()
+        with self.assertRaises(ValueError):
+            self.run_case(source_cad="catia")
+
+    def test_reviewed_sources_and_override(self):
+        for digest, case in FIXTURES.items():
+            with self.subTest(case=case):
+                expected = "solidworks" if case in ("F3", "F6") else "hand_authored"
+                self.assertEqual(evidence_source(digest), expected)
+                self.assertEqual(evidence_source(digest, "hand_authored"), "hand_authored")
+
+    def test_cli_source_matches_filename(self):
+        receipt = self.root / "receipt.json"
+        receipt.write_text(json.dumps(self.job))
+        args = [
+            "crosscad_evidence",
+            self.fixture.name,
+            "--receipt",
+            str(receipt),
+            "--baseline",
+            str(self.baseline),
+            "--repo-root",
+            str(self.root),
+            "--operator",
+            "test",
+            "--cad-version",
+            "test",
+        ]
+        digest = hashlib.sha256(self.fixture.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+        for extra, expected in [
+            ([], "hand_authored"),
+            (["--source-cad", "hand_authored"], "hand_authored"),
+        ]:
+            directory = self.root / str(len(extra))
+            with (
+                patch("sys.argv", [*args, "--output-dir", str(directory), *extra]),
+                patch.dict(FIXTURES, {digest: "F3"} if extra else {}),
+            ):
+                self.assertEqual(main(), 0)
+            (output,) = directory.iterdir()
+            self.assertTrue(output.name.endswith(f"-{expected}-creo.json"))
+            self.assertEqual(json.loads(output.read_text())["link"]["source_cad"], expected)
+            self.assertEqual(verify_file(output, repo_root=self.root), [])
 
     def test_approximate(self):
         self.assertEqual(self.run_case(approximated=True)["result"], "PASS_APPROXIMATED")
