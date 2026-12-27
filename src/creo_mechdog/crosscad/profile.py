@@ -42,6 +42,8 @@ NEW_PROFILE_120 = frozenset({"surface_cut", "var_fillet"})
 MAX_IR_FILE_BYTES = 16 * 1024 * 1024
 
 NODE_ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,27}$")
+EXTENSION_NAMESPACE_RE = re.compile(r"^[a-z][a-z0-9_]{1,31}$")
+SUPPORTED_EXTENSION_NAMESPACES = frozenset({"creo"})
 FRAME_ORTHO_TOL = 1e-6
 TRANSFORM_ORTHO_TOL = 1e-5
 ZERO_ANCHOR_TOL = 1e-12
@@ -235,9 +237,6 @@ def _merge_crosscad_ir_contract_checks(
     has_creo_120_preview = isinstance(nodes, list) and any(
         isinstance(n, dict) and n.get("type") in NEW_PROFILE_120 for n in nodes
     )
-    has_extrude_node = isinstance(nodes, list) and any(
-        isinstance(n, dict) and n.get("type") == "extrude" for n in nodes
-    )
     compat_by_id = {
         item.get("node_id"): item for item in compatibility if isinstance(item.get("node_id"), str)
     }
@@ -310,11 +309,10 @@ def _merge_crosscad_ir_contract_checks(
             ):
                 continue
 
-        if schema_version == PROFILE_120_SCHEMA and (has_creo_120_preview or not has_extrude_node):
-            # M2 / Pre-03 defers 1.2 contract reconciliation for Creo v0.122.0 preview
-            # nodes (surface_cut, var_fillet) and surface-only 1.2 graphs until CrossCAD-IR@v1.2.0.
-            if code == "MISSING_EXTRUDE_DIRECTION_BASIS":
-                continue
+        if schema_version == PROFILE_120_SCHEMA and has_creo_120_preview:
+            # Pre-03: until CrossCAD-IR@v1.2.0 finalizes whether surface_cut / var_fillet
+            # enter profile-1.2.0.json, exempt only those two Creo preview node types while
+            # enforcing all other Profile 1.2 rules (extrude_direction_basis, extensions, etc.).
             target_node = _resolve_json_path(graph, node_prefix) if node_prefix else None
             if (
                 isinstance(target_node, dict)
@@ -739,6 +737,161 @@ def _check_anchor(
                 "Provide a non-origin interior sample point, or for a verified symmetric/planar "
                 "face centered at the world origin explicitly set origin_anchor_verified=true."
             ),
+        )
+
+
+def _collect_extension_entries(graph: dict[str, Any]) -> list[tuple[str, str, str | None]]:
+    """Collect ``(namespace, json_path, node_id)`` entries across graph and node extensions."""
+    found: list[tuple[str, str, str | None]] = []
+
+    def _scan_ext_obj(ext_obj: Any, base_path: str, node_id: str | None) -> None:
+        if not isinstance(ext_obj, dict):
+            return
+        for ns, payload in ext_obj.items():
+            if not isinstance(ns, str):
+                continue
+            ns_path = f"{base_path}.{ns}"
+            if isinstance(payload, dict) and payload:
+                for key in sorted(payload.keys()):
+                    found.append((ns, f"{ns_path}.{key}", node_id))
+            else:
+                found.append((ns, ns_path, node_id))
+
+    _scan_ext_obj(graph.get("extensions"), "$.extensions", None)
+    nodes = graph.get("nodes")
+    if isinstance(nodes, list):
+        for idx, node in enumerate(nodes):
+            if not isinstance(node, dict):
+                continue
+            nid = node.get("id") if isinstance(node.get("id"), str) else None
+            _scan_ext_obj(node.get("extensions"), f"$.nodes[{idx}].extensions", nid)
+    return found
+
+
+def _check_extensions(
+    graph: dict[str, Any],
+    *,
+    schema_version: str | None,
+    errors: list[dict[str, Any]],
+    warnings: list[dict[str, Any]],
+) -> None:
+    """CR-03: validate ``extensions_used`` / ``extensions_required`` and foreign namespaces."""
+    used_set: set[str] = set()
+    req_set: set[str] = set()
+
+    for field_name, target_set in (
+        ("extensions_used", used_set),
+        ("extensions_required", req_set),
+    ):
+        raw_val = graph.get(field_name)
+        if raw_val is None:
+            continue
+        if not isinstance(raw_val, list):
+            _issue(
+                errors,
+                code="INVALID_FIELD_TYPE",
+                path=f"$.{field_name}",
+                message=f"{field_name} must be an array of namespace strings.",
+            )
+            continue
+        for idx, item in enumerate(raw_val):
+            if not isinstance(item, str) or not EXTENSION_NAMESPACE_RE.match(item):
+                _issue(
+                    errors,
+                    code="INVALID_ENUM",
+                    path=f"$.{field_name}[{idx}]",
+                    message=(f"{field_name}[{idx}]={item!r} must match ^[a-z][a-z0-9_]{{1,31}}$."),
+                )
+            else:
+                target_set.add(item)
+
+    if graph.get("extensions") is not None and not isinstance(graph.get("extensions"), dict):
+        _issue(
+            errors,
+            code="INVALID_FIELD_TYPE",
+            path="$.extensions",
+            message="extensions must be a JSON object keyed by namespace.",
+        )
+
+    for ns in sorted(req_set - used_set):
+        _issue(
+            errors,
+            code="EXTENSION_UNDECLARED",
+            path="$.extensions_required",
+            message=f"Namespace '{ns}' in extensions_required must also appear in extensions_used.",
+            hint=f"Add '{ns}' to extensions_used so extensions_required is a subset of extensions_used.",
+        )
+
+    entries = _collect_extension_entries(graph)
+    paths_by_ns: dict[str, list[str]] = {}
+    for ns, epath, nid in entries:
+        paths_by_ns.setdefault(ns, []).append(epath)
+        if not EXTENSION_NAMESPACE_RE.match(ns):
+            _issue(
+                errors,
+                code="INVALID_ENUM",
+                path=epath,
+                node_id=nid,
+                message=f"Extension namespace '{ns}' must match ^[a-z][a-z0-9_]{{1,31}}$.",
+            )
+            continue
+        if ns not in used_set:
+            if schema_version == PROFILE_120_SCHEMA:
+                _issue(
+                    errors,
+                    code="EXTENSION_UNDECLARED",
+                    path=epath,
+                    node_id=nid,
+                    message=(
+                        f"Extension namespace '{ns}' used at {epath} without declaring it "
+                        "in extensions_used."
+                    ),
+                    hint=f"Declare '{ns}' in extensions_used (and extensions_required if geometry-affecting).",
+                )
+            else:
+                _issue(
+                    warnings,
+                    code="EXTENSION_UNDECLARED",
+                    path=epath,
+                    node_id=nid,
+                    message=(
+                        f"Extension namespace '{ns}' at {epath} is not listed in extensions_used "
+                        "(required in Profile >= 1.2)."
+                    ),
+                )
+
+    for ns in sorted(req_set - SUPPORTED_EXTENSION_NAMESPACES):
+        key_paths = paths_by_ns.get(ns) or ["$.extensions_required"]
+        errors.append(
+            {
+                "code": "EXTENSION_REQUIRED_UNSUPPORTED",
+                "path": "$.extensions_required",
+                "namespace": ns,
+                "paths": key_paths,
+                "message": (
+                    f"Required foreign extension namespace '{ns}' is unsupported by Creo adapter "
+                    f"(keys: {', '.join(key_paths)})."
+                ),
+                "hint": (
+                    f"Remove '{ns}' from extensions_required if non-essential, or run on the "
+                    f"'{ns}' CAD adapter."
+                ),
+            }
+        )
+
+    for ns in sorted((used_set - req_set) - SUPPORTED_EXTENSION_NAMESPACES):
+        key_paths = paths_by_ns.get(ns) or ["$.extensions_used"]
+        warnings.append(
+            {
+                "code": f"EXTENSION_IGNORED:{ns}",
+                "reason_code": "EXTENSION_IGNORED",
+                "namespace": ns,
+                "paths": key_paths,
+                "message": (
+                    f"Ignored non-required foreign extension namespace '{ns}' "
+                    f"(keys: {', '.join(key_paths)})."
+                ),
+            }
         )
 
 
@@ -1432,6 +1585,23 @@ def validate_profile(
                 f"(got {basis!r})."
             ),
         )
+    elif basis is None and schema_version == PROFILE_120_SCHEMA:
+        _issue(
+            errors,
+            code="MISSING_EXTRUDE_DIRECTION_BASIS",
+            path="$.extrude_direction_basis",
+            message=(
+                "Profile 1.2 (crosscad-ir/1.2) requires explicit extrude_direction_basis "
+                "('sketch_frame' recommended)."
+            ),
+        )
+
+    _check_extensions(
+        graph,
+        schema_version=schema_version,
+        errors=errors,
+        warnings=warnings,
+    )
 
     nodes = graph.get("nodes")
     if not isinstance(nodes, list) or not nodes:

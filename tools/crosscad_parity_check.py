@@ -179,6 +179,123 @@ _BUILTIN_CORPUS: list[dict[str, Any]] = [
             ],
         },
     },
+    {
+        "id": "builtin_valid_v12_creo_ext",
+        "expect_valid": True,
+        "graph": {
+            "schema_version": "crosscad-ir/1.2",
+            "extrude_direction_basis": "sketch_frame",
+            "units": "meters",
+            "extensions_used": ["creo"],
+            "extensions": {"creo": {"note": "parity"}},
+            "nodes": [
+                {
+                    "id": "sk1",
+                    "type": "sketch",
+                    "frame": {
+                        "origin": [0.0, 0.0, 0.0],
+                        "xdir": [1.0, 0.0, 0.0],
+                        "ydir": [0.0, 1.0, 0.0],
+                    },
+                    "profile": [{"kind": "rectangle", "width": 0.05, "height": 0.03}],
+                },
+                {
+                    "id": "ext1",
+                    "type": "extrude",
+                    "sketch": "sk1",
+                    "operation": "boss",
+                    "depth": 0.02,
+                },
+            ],
+        },
+    },
+    {
+        "id": "builtin_valid_v12_foreign_used_ext",
+        "expect_valid": True,
+        "graph": {
+            "schema_version": "crosscad-ir/1.2",
+            "extrude_direction_basis": "sketch_frame",
+            "units": "meters",
+            "extensions_used": ["catia"],
+            "extensions_required": [],
+            "extensions": {"catia": {"part_body": "PartBody"}},
+            "nodes": [
+                {
+                    "id": "sk1",
+                    "type": "sketch",
+                    "frame": {
+                        "origin": [0.0, 0.0, 0.0],
+                        "xdir": [1.0, 0.0, 0.0],
+                        "ydir": [0.0, 1.0, 0.0],
+                    },
+                    "profile": [{"kind": "rectangle", "width": 0.05, "height": 0.03}],
+                },
+                {
+                    "id": "ext1",
+                    "type": "extrude",
+                    "sketch": "sk1",
+                    "operation": "boss",
+                    "depth": 0.02,
+                },
+            ],
+        },
+    },
+    {
+        "id": "builtin_invalid_v12_missing_direction_basis",
+        "expect_valid": False,
+        "graph": {
+            "schema_version": "crosscad-ir/1.2",
+            "units": "meters",
+            "nodes": [
+                {
+                    "id": "sk1",
+                    "type": "sketch",
+                    "frame": {
+                        "origin": [0.0, 0.0, 0.0],
+                        "xdir": [1.0, 0.0, 0.0],
+                        "ydir": [0.0, 1.0, 0.0],
+                    },
+                    "profile": [{"kind": "rectangle", "width": 0.05, "height": 0.03}],
+                },
+                {
+                    "id": "ext1",
+                    "type": "extrude",
+                    "sketch": "sk1",
+                    "operation": "boss",
+                    "depth": 0.02,
+                },
+            ],
+        },
+    },
+    {
+        "id": "builtin_invalid_v12_undeclared_ext",
+        "expect_valid": False,
+        "graph": {
+            "schema_version": "crosscad-ir/1.2",
+            "extrude_direction_basis": "sketch_frame",
+            "units": "meters",
+            "extensions": {"solidworks": {"config": "Default"}},
+            "nodes": [
+                {
+                    "id": "sk1",
+                    "type": "sketch",
+                    "frame": {
+                        "origin": [0.0, 0.0, 0.0],
+                        "xdir": [1.0, 0.0, 0.0],
+                        "ydir": [0.0, 1.0, 0.0],
+                    },
+                    "profile": [{"kind": "rectangle", "width": 0.05, "height": 0.03}],
+                },
+                {
+                    "id": "ext1",
+                    "type": "extrude",
+                    "sketch": "sk1",
+                    "operation": "boss",
+                    "depth": 0.02,
+                },
+            ],
+        },
+    },
 ]
 
 
@@ -196,12 +313,15 @@ def _evaluate_sample(
     creo_rep = validate_profile(graph, infer_missing_datum_frames=False)
 
     cx_ok = len(cx_rep.errors) == 0
-    creo_l1_ok = len(creo_rep.errors) == 0
+    creo_l1_errors = [
+        e for e in creo_rep.errors if e.get("code") != "EXTENSION_REQUIRED_UNSUPPORTED"
+    ]
+    creo_l1_ok = len(creo_l1_errors) == 0
     creo_rejected = not creo_rep.ok
     discrepancies: list[str] = []
     if cx_ok and not creo_l1_ok:
         discrepancies.append(
-            f"False reject: crosscad_ir valid but creo.errors={[e['code'] for e in creo_rep.errors]}"
+            f"False reject: crosscad_ir valid but creo.errors={[e['code'] for e in creo_l1_errors]}"
         )
     elif (not cx_ok) and (not creo_rejected):
         discrepancies.append(

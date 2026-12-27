@@ -21,6 +21,8 @@ import math
 from dataclasses import dataclass, field
 from typing import Any
 
+import crosscad_ir
+
 from creo_mechdog.crosscad.assembly_export import normalize_assembly_level
 from creo_mechdog.crosscad.baseline import (
     GeometricBaseline,
@@ -28,6 +30,12 @@ from creo_mechdog.crosscad.baseline import (
 )
 from creo_mechdog.crosscad.profile import (
     ALLOWED_SCHEMA_VERSIONS,
+    NEW_PROFILE_120,
+    PROFILE_120_SCHEMA,
+    _is_creo_circle_anchor,
+    _node_path_prefix,
+    _resolve_json_path,
+    _select_crosscad_ir_profile,
     default_profile_version,
 )
 from creo_mechdog.crosscad.units import (
@@ -39,6 +47,92 @@ from creo_mechdog.crosscad.units import (
 )
 
 DEFAULT_SCHEMA_VERSION = "crosscad-ir/1.0"
+#: Creo private extension keys that affect geometric output and therefore require extensions_required.
+_GEOMETRY_AFFECTING_CREO_EXT_KEYS = frozenset(
+    {
+        "conic_rho",
+        "variable_radii",
+        "surface_extend",
+        "quilt_merge",
+        "geometry_affecting",
+    }
+)
+
+
+def _finalize_exported_extensions(graph: dict[str, Any]) -> None:
+    """CR-04: declare ``extensions_used`` / ``extensions_required`` strictly when extensions exist."""
+    used: list[str] = []
+    required: list[str] = []
+
+    def _inspect_ext(ext_obj: Any) -> None:
+        if not isinstance(ext_obj, dict):
+            return
+        for ns, payload in ext_obj.items():
+            if not isinstance(ns, str):
+                continue
+            if ns not in used:
+                used.append(ns)
+            if isinstance(payload, dict) and (
+                payload.get("geometry_affecting") is True
+                or any(k in _GEOMETRY_AFFECTING_CREO_EXT_KEYS for k in payload)
+            ):
+                if ns not in required:
+                    required.append(ns)
+
+    _inspect_ext(graph.get("extensions"))
+    for node in graph.get("nodes") or ():
+        if isinstance(node, dict):
+            _inspect_ext(node.get("extensions"))
+
+    if used:
+        graph["extensions_used"] = sorted(used)
+    if required:
+        graph["extensions_required"] = sorted(required)
+
+
+def _self_check_exported_graph(graph: dict[str, Any], gaps: list[dict[str, Any]]) -> None:
+    """AG-01 Rule 3 / CR-04: validate exported Layer 1 IR via ``crosscad_ir.validate()`` before write."""
+    if gaps:
+        return
+    nodes = graph.get("nodes")
+    if not isinstance(nodes, list) or not nodes:
+        return
+    sv = graph.get("schema_version") if isinstance(graph.get("schema_version"), str) else None
+    pv = graph.get("profile_version") if isinstance(graph.get("profile_version"), str) else ""
+    cx_profile = _select_crosscad_ir_profile(sv, pv)
+    cx_report = crosscad_ir.validate(graph, profile=cx_profile)
+    for err in cx_report.errors:
+        code = str(err.get("code") or "")
+        path = str(err.get("path") or "$")
+        msg = str(err.get("message") or "")
+        node_prefix = _node_path_prefix(path)
+        target_node = _resolve_json_path(graph, node_prefix) if node_prefix else None
+        if (
+            code in ("CROSSCAD_PROFILE_INVALID", "SCHEMA_VALIDATION_ERROR")
+            and "'near' is a required property" in msg
+            and _is_creo_circle_anchor(_resolve_json_path(graph, path))
+        ):
+            continue
+        if (
+            sv == PROFILE_120_SCHEMA
+            and isinstance(target_node, dict)
+            and target_node.get("type") in NEW_PROFILE_120
+            and code in ("UNKNOWN_NODE_TYPE", "CROSSCAD_PROFILE_INVALID", "SCHEMA_VALIDATION_ERROR")
+        ):
+            continue
+        gaps.append(
+            {
+                "feat_id": None,
+                "node_id": err.get("node_id"),
+                "code": "GAP_EXPORT_CONTRACT_INVALID",
+                "reason_code": "GAP_EXPORT_CONTRACT_INVALID",
+                "contract_error_code": code,
+                "path": path,
+                "message": f"Exported Layer 1 IR failed crosscad_ir.validate() [{code} at {path}]: {msg}",
+                "hint": "Fix the exporter contract violation before writing Layer 1 IR to disk.",
+            }
+        )
+
 
 # Creo ProExtDepthToType / ProExtDepthFromType constants (verified vs Creo 10 ProExtrude.h)
 _PRO_EXT_DEPTH_TO_BLIND = 1 << 18
@@ -1716,8 +1810,12 @@ def normalize_creo_ir_source(
             "units": "meters",
             "nodes": nodes_a,
         }
+        if sv == PROFILE_120_SCHEMA:
+            graph_a["extrude_direction_basis"] = "sketch_frame"
         if omitted_a:
             graph_a["extensions"] = {"creo": {"omitted_features": omitted_a}}
+        _finalize_exported_extensions(graph_a)
+        _self_check_exported_graph(graph_a, gaps_a)
         return ExportedCrossCAD(
             graph=graph_a,
             baseline=base_a,
@@ -2925,6 +3023,8 @@ def normalize_creo_ir_source(
         if omitted:
             ext_payload["omitted_features"] = omitted
         graph["extensions"] = {"creo": ext_payload}
+    _finalize_exported_extensions(graph)
+    _self_check_exported_graph(graph, gaps)
 
     return ExportedCrossCAD(
         graph=graph,
