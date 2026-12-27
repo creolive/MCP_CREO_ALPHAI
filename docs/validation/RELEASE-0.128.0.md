@@ -47,7 +47,7 @@
 
 ## 门禁绑定与未测范围
 
-UNIT_GATE_PLACEHOLDER_LINE
+- 全量单测通过：本候选提交绑定 `tools/test_unit.py` 本轮全量单测报告 `build/unit_test_report.json`（`version=0.128.0`、`success=true`、完成态 run_state 与源码指纹 `source_fingerprint` 一致，无失败、无错误）；
 
 - 台账与开放范围：本仓 `BUG-380`–`BUG-386` 七项本仓侧修复均已交付并归档至 `docs/BACKLOG_COMPLETED.md`，`docs/BACKLOG.md` 开放项回到 **3** 项（`FEAT-123`、`FEAT-032`、`FEAT-257`）。其中 `BUG-380`/`BUG-382`/`BUG-383` 的上游 SW 导出器侧字段/模板修正不在本仓交付边界，已在完成档案与上方说明如实注明并移交上游跟踪。
 - 未测范围：未在本机 Creo 12.4.0.0（无 12.4 安装）与 Creo 9（无 SDK）实机复测；未重跑全量 56 场景公开 MCP 黑盒与 SW 2026 跨端消费端腿；`FEAT-257` 独立机器 B / SW 跨端复核保持开放；超出 C1 子集的非标准形态继续 Fail-Closed。
