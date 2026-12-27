@@ -3,7 +3,7 @@
 - **版本**：`0.126.0`（MINOR）- 上一版本：`0.125.1`（Tag `v0.125.1`，Commit `7740ae4f1dc5ed7f829077174080a9761cfd62f5`）
 - **发布日期**：2026-12-27
 - **GitHub Release**：https://github.com/wudahua/MCP_CREO_MechDog/releases/tag/v0.126.0
-- **远端核对状态**：发布后执行，当前未验证（发布后运行 `tools/check_release_assets.py --tag v0.126.0` 并回填 `docs/releases/0.126.0.json` 与 `docs/development/RELEASE-POSTCHECK-2026-11-07.md`）。
+- **远端核对状态**：已验证（2026-12-27 运行 `tools/check_release_assets.py --tag v0.126.0` 退出码 0，输出 `v0.126.0: four assets downloaded and verified; both sidecars match; release body self-proof verified`；Release `499212317`，发布提交 `b96d3d9ad5e7bbcaa707c1dedef2e6749cc4f6e2`，详情见 [POSTCHECK](../development/RELEASE-POSTCHECK-2026-11-07.md) 的 `### v0.126.0 发布后核对`）。
 - **原生构建**：含 C++ 改动（`native/surface_trim.cpp`、`native/mirror_draft_sweep.cpp`），**已重编 `creo_worker.exe`**（`worker_build_identity` 源码摘要匹配，实机验证通过）。
 
 ## 四件发布附件
@@ -33,7 +33,9 @@
 | `crosscad-ir` conformance `run_conformance(level='L1'/'L2', cad='creo')` | L1：`total=27, passed=9, failed=0, skipped=18`；L2：`total=27, passed=7, failed=0, skipped=20` | 通过 |
 | `tests/unit/test_release_integrity.py` 等 106 项定向合并回归 | 106 项全部通过（含 55 项发布完整性/打包门禁测试） | 通过 |
 
-## 门禁绑定与未测范围
+## 门禁绑定与发布后核对
 
-- 全量单元测试报告（`build/unit_test_report.json`）、`tools/dev_check.py`、`tools/check_release_records.py --version 0.126.0` 与 `tools/package.py` 解压冒烟在 `main` 发布合并提交（`dirty=false`）的干净隔离工作区执行绑定，发布后回填至 `docs/development/RELEASE-POSTCHECK-2026-11-07.md` 与本文发布后核对段。
+- 全量单元测试通过：在干净隔离工作树（提交 `b96d3d9ad5e7bbcaa707c1dedef2e6749cc4f6e2`，`dirty=false`）绑定 `tools/dev_check.py` 与 `tools/test_unit.py`，`run_id=6f5863095d0a4a0ea191a9ed9bb2ca99`，源码指纹 `5d6fc3da4565d5d0d729bdfec3b5f6e60ab71b1789e45066d4dbe923c2b81ae6`（`source_file_count=1061`），共登记 `6314` 项，`0` 失败 / `0` 错误 / `27` 跳过（耗时 `1094.391s`）；`check_release_records.py --version 0.126.0` 与 `package.py` 5 套件解压冒烟（1,452 文件）均通过。
+- DEV-075 解压包独立全量单测：`source.zip` 解压至无 `.git` 全新目录、外置全新 `.venv` 安装后运行 `tools/test_unit.py` 通过（`run_id=ddf7263274a44b6f828c79ad5f51dcf1`，`6314` 项，`0` 失败 / `0` 错误 / `29` 跳过，`git_status=unavailable`）。
+- 远端发布后核对：GitHub Release `499212317`（非草稿、非预发布），附注 tag 对象 `c29078cd545adc1a37dbbbf321d73c7eb3aead7a` 指向发布提交 `b96d3d9ad5e7bbcaa707c1dedef2e6749cc4f6e2`；源码包 SHA256 `a039eaa41f88a937a4292a7e736faac3731ce5a2ea754b90c7c6a9e7bcba0903`、种子包 SHA256 `584a85332ec43c68bcc7f221d88f3dc8c2686c5fdceffb9b09065a6696d340b3`，四附件远端核对退出码 0，`docs/releases/0.126.0.json` 已回填为 `verified`。冻结源码包内记录保持打包时点快照不改。
 - 未测范围：未重跑全量 56 场景公开 MCP 黑盒、Creo 10 / Creo 9 跨版本实机对照与 SW 2026 跨端实机腿；`hem` 与超子集 `trim_surface`/`mirror_body` 保持 Fail-Closed（走文档原生绕行路线）；`FEAT-257` 仍待独立机器 B / SW 消费端跨端实机复核。
