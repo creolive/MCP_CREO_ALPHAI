@@ -6,7 +6,7 @@
 
 ### v0.127.0 发布后核对
 
-准备态（候选预填，待合入 `main`、隔离工作树打包、打标签并上传四附件后回填 Release ID、时间与远端 API 校验结果）。
+发布后执行，当前未验证（候选预填，待隔离工作树打包、打标签并上传四附件后回填 Release ID、时间与远端 API 校验结果）。
 
 - Release 模板：https://github.com/wudahua/MCP_CREO_MechDog/releases/tag/v0.127.0
 - 计划附件（四件）：

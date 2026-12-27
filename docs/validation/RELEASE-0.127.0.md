@@ -3,7 +3,7 @@
 - **版本**：`0.127.0`（MINOR）- 上一版本：`0.126.0`（Tag `v0.126.0`，Commit `b96d3d9ad5e7bbcaa707c1dedef2e6749cc4f6e2`）
 - **发布日期**：2026-12-27
 - **GitHub Release**：https://github.com/wudahua/MCP_CREO_MechDog/releases/tag/v0.127.0
-- **远端核对状态**：准备态（发布前预填；远端四附件验证与 Release ID / 发布时间将在发布后回填至 [POSTCHECK](../development/RELEASE-POSTCHECK-2026-11-07.md) 的 `### v0.127.0 发布后核对` 与 `docs/releases/0.127.0.json`）。
+- **远端核对状态**：发布后执行，当前未验证（远端四附件验证与 Release ID / 发布时间将在发布后回填至 [POSTCHECK](../development/RELEASE-POSTCHECK-2026-11-07.md) 的 `### v0.127.0 发布后核对` 与 `docs/releases/0.127.0.json`）。
 - **原生构建**：Stage 1（`crosscad-ir@v1.2.0` 升锁与 Profile `1.2.0` 收口）零 C++ 改动；合入的 `codex/feat-257-reload-evidence` 含 `native/ir_source_assembly.cpp` 1 行装配 `inertia` 导出，已通过 `bridge.py build` 确认 `creo_worker.exe` 为最新构建。
 - **服务声明**：`creo_server_info.crosscad` = `{"package_version": "1.2.0", "profiles_supported": ["1.2", "1.1", "1.0"], "export_default": "1.0", "extensions_namespace": "creo", "conformance_level": "L2"}`（严格保持 `"L2"`）。
 
@@ -16,9 +16,9 @@
 
 | ID | 类型 | 状态 | 交付版本 | 实际 Release | 交付摘要与核验 |
 | --- | --- | --- | --- | --- | --- |
-| DEV-144 | DEV | 已完成（0.127.0 交付） | 0.127.0 | https://github.com/wudahua/MCP_CREO_MechDog/releases/tag/v0.127.0 | 升锁 `crosscad-ir@v1.2.0`，拆除 `NEW_PROFILE_120` 临时豁免，冻结 `surface_cut`/`var_fillet` 契约，缺省 `box` 基准面统一为 `front`（`+Z`）；38 夹具对拍 47/47 零差异、L1 16/16、L2 14/14；Creo 10 实机 7/7 `PASS_CORE_STRICT`。 |
-| BUG-379 | BUG | 已完成（0.127.0 交付） | 0.127.0 | https://github.com/wudahua/MCP_CREO_MechDog/releases/tag/v0.127.0 | `tools/crosscad_evidence.py` 仅将 PR #7 核实的 `F3`/`F6` 标为 `solidworks`，其余一律 `hand_authored`；补齐 `N1~N4` 与线性变半径 `surface_cut_var_fillet` SI 解析基准，单测通过。 |
-| FEAT-257 | FEAT | 部分交付（Creo 侧补证合入 0.127.0；SW 消费端复核开放） | 0.127.0（部分交付） | https://github.com/wudahua/MCP_CREO_MechDog/releases/tag/v0.127.0 | 合入 `reload_evidence.py`、重开截面绑定、已提交组件别名绑定、装配 `inertia` 导出（`native/ir_source_assembly.cpp`）、首凸台偏移方向修复及 BR-03 `N1~N4` 实机验收。SW 消费端单文件入口、选区与负例仍待复核。 |
+| DEV-144 | DEV | 已完成（0.127.0 交付） | 0.127.0 | v0.127.0 | 升锁 `crosscad-ir@v1.2.0`，拆除 `NEW_PROFILE_120` 临时豁免，冻结 `surface_cut`/`var_fillet` 契约，缺省 `box` 基准面统一为 `front`（`+Z`）；38 夹具对拍 47/47 零差异、L1 16/16、L2 14/14；Creo 10 实机 7/7 `PASS_CORE_STRICT`。 |
+| BUG-379 | BUG | 已完成（0.127.0 交付） | 0.127.0 | v0.127.0 | `tools/crosscad_evidence.py` 仅将 PR #7 核实的 `F3`/`F6` 标为 `solidworks`，其余一律 `hand_authored`；补齐 `N1~N4` 与线性变半径 `surface_cut_var_fillet` SI 解析基准，单测通过。 |
+| FEAT-257 | FEAT | 部分交付（Creo 侧补证合入 0.127.0；SW 消费端复核开放） | 0.127.0 | v0.127.0 | 合入 `reload_evidence.py`、重开截面绑定、已提交组件别名绑定、装配 `inertia` 导出（`native/ir_source_assembly.cpp`）、首凸台偏移方向修复及 BR-03 `N1~N4` 实机验收。SW 消费端单文件入口、选区与负例仍待复核。 |
 
 ## 离线一致性门禁（Stage 1）
 
