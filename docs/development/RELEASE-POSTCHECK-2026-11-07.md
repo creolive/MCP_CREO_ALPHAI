@@ -2,6 +2,20 @@
 
 本文件补记 DEV-075 指出的缺口：`RELEASING.md` 第 7 步要求「发布后用 `gh release view` 或 `tools/check_release_assets.py --tag <tag>` 核对远端恰有四个附件、两个 sidecar 与对应远端 ZIP 摘要一致」。本文件仅保留当前版本及上一版本的发布后核对段落，`v0.95.0` 及更早历史核对记录永久归档在 Git 标签 `archive/pre-docs-cleanup-v0.96.1`。
 
+## v0.127.0
+
+### v0.127.0 发布后核对
+
+准备态（候选预填，待合入 `main`、隔离工作树打包、打标签并上传四附件后回填 Release ID、时间与远端 API 校验结果）。
+
+- Release 模板：https://github.com/wudahua/MCP_CREO_MechDog/releases/tag/v0.127.0
+- 计划附件（四件）：
+  - `MCP_CREO_MechDog-0.127.0-source.zip`（SHA256 记在同名 sidecar `MCP_CREO_MechDog-0.127.0-source.zip.sha256` 中，包内不记录自身摘要）
+  - `MCP_CREO_MechDog-0.127.0-source.zip.sha256`
+  - `MCP_CREO_MechDog-0.127.0-seed-library.zip`（确定性 SHA256 `21f53c250aae00bdb163abb65d5775c5f26f890a09c0faa7262d39a061729b5f`）
+  - `MCP_CREO_MechDog-0.127.0-seed-library.zip.sha256`
+- 预检范围：Stage 1 升锁 `crosscad-ir@v1.2.0` 与 Profile `1.2.0` 冻结收口（47/47 对拍、L1 16/16、L2 14/14）；Creo 10 实机 **7/7** 目标 `PASS_CORE_STRICT`（BR-03 `N1~N4`、`surface_cut_var_fillet.json` 与 2 套 `catia -> creo` 交接包，全部 6/6 全非空指标、`verify_mode="final_reload"`）；服务声明保持 `"L2"`。
+
 ## v0.126.0
 
 ### v0.126.0 发布后核对
