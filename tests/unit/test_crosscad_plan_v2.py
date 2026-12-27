@@ -1113,6 +1113,20 @@ class TestStage4CRecursiveAssemblyAndResume(unittest.TestCase):
 
             self.assertEqual(build()["error_code"], "CHILD_GEOMETRY_UNVERIFIED")
             self.assertEqual(build()["error_code"], "RECONCILIATION_REQUIRED")
+
+            def retry(rev, receipt):
+                return run_analysis_file(
+                    path,
+                    checkpoint_path=checkpoint,
+                    submit_part_fn=lambda *_: self.fail("duplicate write"),
+                    submit_assembly_fn=lambda *_: self.fail(),
+                    poll_job_fn=lambda *_: self.fail(),
+                    verify_model_fn=lambda mid, expected: expected == rev,
+                    recheck_fn=lambda jid: receipt,
+                )
+
+            self.assertEqual(retry(2, {})["error_code"], "CHECKPOINT_REVISION_DRIFT")
+            self.assertEqual(retry(1, {})["error_code"], "EVIDENCE_IDENTITY_MISMATCH")
             self.assertEqual(calls, ["base_part"])
             previous = checkpoint.read_bytes()
             result = run_analysis_file(path, checkpoint_path=checkpoint, reopened_receipts={})
@@ -1227,6 +1241,14 @@ class TestStage4CRecursiveAssemblyAndResume(unittest.TestCase):
         rows[0]["selected"], rows[1]["selected"] = False, True
         self.assertEqual(status(), "FAIL")
         rows.pop()
+        self.assertNotEqual(status(), "PASS")
+        section = insp["reopened_sections"]["e"]
+        section.pop("regions")
+        section.update(profile_m=profile, selected_points_mm=[[150, 0]])
+        self.assertEqual(status(), "PASS")
+        section["selected_points_mm"] = [[-150, 0]]
+        self.assertEqual(status(), "FAIL")
+        section["selected_points_mm"] = [[100, 0]]
         self.assertNotEqual(status(), "PASS")
 
     def test_checkpoint_resume_disconnect_and_revision_drift(self) -> None:

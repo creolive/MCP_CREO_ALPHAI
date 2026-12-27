@@ -1,6 +1,6 @@
 # 统一开发台账（按功能域）
 
-最新正式版 **0.126.0**（2026-12-27 MINOR，公开工具 130 / 默认 compact 20，内置种子 12 枚，内置工程配方 15 篇，**重编 `creo_worker.exe`**）。交付 `FEAT-260`（`surface_sweep` C1 开放 `line`/`arc` 截面单链扫掠）、`FEAT-261`（受限 `mirror_body` 纳入 C1，C1 **34/38 → 35/38**）与 `BUG-373`–`BUG-378`（裁剪 GAP 精确诊断、`surface_trim` 标签面组镜像预检拦截与 `kind='quilt'`+`kept_quilt_id` 绕行指引、`sweep.profile` 缺 `'type'` 且误传 IR `kind` 的专项报错、`surface_trim` 回执 `kept_quilt_visit_code_name`/`kept_quilt_source_note` 加性字段、`creo_server_info.skill_sync` `startup_stale` 与 Skill 基线版本门禁、`loft_append` 内部辅助说明纠偏），Creo 12.4 实机 `tools/live_tests/test_v0122_feedback_quickwins_live.py` 全场景通过（全部 `saved_file_reloaded_and_verified=true`），已移入[完成档案](BACKLOG_COMPLETED.md)。本版同时合入 `0.125.1`（`DEV-143` 分色装配实机图与原图收录）与 `0.125.0`（CrossCAD-IR M3：`CR-09`/`CR-08`）已发布能力。开放台账维持 **3** 项（`FEAT-123`、`FEAT-032`、`FEAT-257`）。历史交付详情见[完成档案](BACKLOG_COMPLETED.md)。
+最新正式版 **0.127.0**（2026-12-27 MINOR，公开工具 130 / 默认 compact 20，内置种子 12 枚，内置工程配方 15 篇；合入 `FEAT-257` 含 `native/ir_source_assembly.cpp` 1 行惯量导出并已重编 `creo_worker.exe`）。交付 `DEV-144`（升锁 `crosscad-ir@v1.2.0`、拆除预览豁免、执行 `surface_cut`/`var_fillet` 冻结契约与缺省 `box` 对齐 `front`）、`BUG-379`（手写夹具出处规则与 BR-03/曲面变圆角解析基准）及 `FEAT-257` Creo 侧补证子项（重开截面、快照实例绑定、装配惯量导出、首凸台偏移方向），Creo 10 实机 **7/7** 目标全部 `PASS_CORE_STRICT`（6/6 全非空指标、`final_reload`），服务声明保持 `"L2"`。`DEV-144`/`BUG-379` 已移入[完成档案](BACKLOG_COMPLETED.md)。开放台账维持 **3** 项（`FEAT-123`、`FEAT-032`、`FEAT-257`）。历史交付详情见[完成档案](BACKLOG_COMPLETED.md)。
 ## 使用与计数
 
 - **轻量规则（DEV-140）**：本台账只追踪**真正待办或尚未合入发版**的事项，按 9 大功能域分组；日常小缺陷/小改进直接记一行（可不建独立 `docs/work-items/<ID>.md`），仅跨模块/大改动按需建卡。
@@ -60,9 +60,11 @@
 
 | ID | 优先级 | 状态 | 目标版本 | 简短目标 / 下一步 |
 | --- | --- | --- | --- | --- |
-| FEAT-257 | P1 | 已交付 0.121.0（阶段 4B 改参）与 0.123.0（C00–C05 离线回执/选区取证/装配恢复与桥接联检）；独立机器 B / SW 消费端跨端复核未排期 | 0.123.0（部分交付） | `0.119.0` 交付阶段 3B/4B/4C；`0.120.0` 交付 3 项 C++ 原生缺口与挖掘机 5/5 零件 + 79/79 实例总装验收；`0.121.0` 扩展阶段 4B Fail-Closed 参数联动（双侧拉伸/圆角倒角/阵列/草图驱动尺寸，Creo 10 实机 4/4 通过且恢复误差 `0.0 mm³`）；`0.123.0` 合并 C00–C05 离线硬核验（显式布尔重载与作业/修订强绑定、断线连续 `running` 防重提、选区独立重开截面测量、双向 `interior_point`/方向统一、`run_analysis_file` 整装单文件入口）及 K01–K02 开发 Skill 更新；待独立机器 B / SW 消费端跨端实机复核。 |
+| FEAT-257 | P1 | 已交付 0.121.0（阶段 4B 改参）、0.123.0（C00–C05 离线硬核验）与 0.127.0（Creo 侧重开截面/快照绑定/装配惯量导出/首凸台方向与 BR-03 N1–N4）；独立机器 B / SW 消费端跨端复核未排期 | 0.127.0（部分交付） | `0.119.0` 交付阶段 3B/4B/4C；`0.120.0` 交付 3 项 C++ 原生缺口与挖掘机 5/5 零件 + 79/79 实例总装验收；`0.121.0` 扩展阶段 4B Fail-Closed 参数联动；`0.123.0` 合并 C00–C05 离线硬核验与 `run_analysis_file`；`0.127.0` 合入首凸台偏移方向、重开选区绑定、已提交组件快照绑定、装配惯量导出（`native/ir_source_assembly.cpp`）及 Creo 10 BR-03 `N1~N4` 全通过。SW 单文件入口、选区和负例仍待复核，保持开放。 |
 
 ## 近期动态
+
+- 2026-12-27（v0.127.0）：升锁 `crosscad-ir @ git+https://github.com/wudahua/CrossCAD-IR@v1.2.0` 并拆除临时预览豁免，完成 `DEV-144`、`BUG-379` 与 `FEAT-257` Creo 侧补证（`native/ir_source_assembly.cpp` 导出装配 `inertia` 并重编 `creo_worker.exe`）。Profile `1.2.0` 冻结收口（`surface_cut` 仅 `side∈{"positive","negative"}`、`var_fillet` `edges` 必填且 `control_points`/`start_radius+end_radius` 严格互斥、缺省 `box` 基准面统一为 `front` `+Z`）；离线 38 夹具对拍 47/47 零差异、L1 16/16 与 L2 14/14 全通过（0 失败）。Creo 10 实机串行跑通 **7/7** 目标（BR-03 `N1~N4`、`surface_cut_var_fillet.json` 与首次真实 `catia -> creo` 两套 CATIA `v1.1.0` 原生交接包），全部 `PASS_CORE_STRICT`、6/6 全非空指标、`verify_mode="final_reload"`；服务声明保持 `"L2"`。
 
 - 2026-12-27（v0.125.1）：`DEV-143` 将 README 的三件单零件示例换成按零件分色的 Creo 实机装配图，源码包同步收录三张原图。
 

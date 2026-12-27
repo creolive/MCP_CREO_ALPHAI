@@ -175,6 +175,7 @@ class CrossCadM2Profile12AndExtensionsTests(unittest.TestCase):
     def test_topology_index_keys_rejected_as_topology_index_in_exchange(self) -> None:
         for bad_key, bad_val in (
             ("face_index", 0),
+            ("edge_index", 0),
             ("edge_indices", [0, 1]),
             ("edge_conditions", {"kind": "all"}),
             ("select_all_edges", True),
@@ -416,6 +417,7 @@ class CrossCadM2Profile12AndExtensionsTests(unittest.TestCase):
         self.assertIn("crosscad", info)
         cc = info["crosscad"]
         self.assertEqual(cc["package_version"], crosscad_ir_contract_version())
+        self.assertEqual(cc["package_version"], "1.2.0")
         self.assertEqual(cc["profiles_supported"], ["1.2", "1.1", "1.0"])
         self.assertEqual(cc["export_default"], "1.0")
         self.assertEqual(cc["extensions_namespace"], "creo")

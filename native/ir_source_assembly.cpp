@@ -250,6 +250,7 @@ J ir_source_export_assembly(double scale_mm, bool include_suppressed) {
          {{"volume_mm3", mp.value("volume_mm3", J(nullptr))},
           {"surface_area_mm2", mp.value("surface_area_mm2", J(nullptr))},
           {"center_of_volume_mm", mp.value("center_of_volume_mm", J(nullptr))},
+          {"inertia", mp.value("inertia", J(nullptr))},
           {"bbox_mm", bbox_mm},
           {"component_count", (int)components.size()}}},
         {"components", components},

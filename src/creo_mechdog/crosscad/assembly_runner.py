@@ -54,6 +54,7 @@ def run_staged_assembly_build(
     submit_assembly_fn: Callable[[dict[str, Any], list[dict[str, Any]]], dict[str, Any]],
     poll_job_fn: Callable[[str], dict[str, Any]],
     verify_model_fn: Callable[[str, int], bool] | None = None,
+    recheck_fn: Callable[[str], dict[str, Any]] | None = None,
     strict: bool = False,
     require_mates: bool = False,
     stop_after_doc_key: str | None = None,
@@ -65,6 +66,7 @@ def run_staged_assembly_build(
       - ``submit_assembly_fn(step, compiled_ops) -> submit_receipt``
       - ``poll_job_fn(job_id) -> terminal_or_current_job_receipt``
       - ``verify_model_fn(model_id, expected_revision) -> bool`` (required to reuse completed definitions)
+      - ``recheck_fn(job_id)`` supplies the same terminal receipt with independent readback.
     """
     ckpt_file = Path(checkpoint_path)
 
@@ -153,6 +155,20 @@ def run_staged_assembly_build(
                         )
                     ):
                         return reject("INVALID_CHECKPOINT")
+                elif state["status"] == "unverified" and recheck_fn and strict:
+                    proof = state.get("verification") or {}
+                    if (
+                        key in ckpt["completed_registry"]
+                        or not state["job_id"]
+                        or not state["model_id"]
+                        or proof.get("saved_file_reloaded_and_verified") is not True
+                        or proof.get("status") != "built_unverified"
+                        or proof.get("job_id") != state["job_id"]
+                        or proof.get("model_id") != state["model_id"]
+                        or proof.get("payload_sha256") != payload_sha256
+                        or type(proof.get("revision")) is not int
+                    ):
+                        return reject("RECONCILIATION_REQUIRED", failed_doc_key=key)
                 elif state["status"] == "submitted" and state["job_id"]:
                     ckpt["completed_registry"].pop(key, None)
                 elif (
@@ -326,7 +342,9 @@ def run_staged_assembly_build(
             return reject("POLL_INTERRUPTED", job_id=st["job_id"], message=str(exc))
         return _finalize_job_receipt(dk, st, polled)
 
-    in_flight = [k for k in build_order if ckpt["steps"][k]["status"] == "submitted"]
+    in_flight = [
+        k for k in build_order if ckpt["steps"][k]["status"] in ("submitted", "unverified")
+    ]
     if len(in_flight) > 1:
         return reject("INVALID_CHECKPOINT")
     resumed = None
@@ -335,7 +353,26 @@ def run_staged_assembly_build(
         index = build_order.index(resumed)
         if any(ckpt["steps"][k]["status"] != "completed" for k in build_order[:index]):
             return reject("INVALID_CHECKPOINT")
-        halt = poll_original(resumed, ckpt["steps"][resumed])
+        st = ckpt["steps"][resumed]
+        if st["status"] == "unverified":
+            rev = st["verification"]["revision"]
+            if not verify_model_fn or verify_model_fn(st["model_id"], rev) is not True:
+                return reject("CHECKPOINT_REVISION_DRIFT", failed_doc_key=resumed)
+            try:
+                receipt = recheck_fn(st["job_id"])
+            except (KeyError, ValueError, TypeError, OSError) as exc:
+                return reject("INCOMPLETE_RUN_EVIDENCE", failed_doc_key=resumed, message=str(exc))
+            if (
+                not isinstance(receipt, dict)
+                or receipt.get("status") != "succeeded"
+                or type(receipt.get("revision")) is not int
+                or receipt.get("revision") != rev
+                or any(receipt.get(k) != st[k] for k in ("model_id", "job_id"))
+            ):
+                return reject("EVIDENCE_IDENTITY_MISMATCH", failed_doc_key=resumed)
+            halt = _finalize_job_receipt(resumed, st, receipt)
+        else:
+            halt = poll_original(resumed, st)
         if halt is not None:
             return halt
 
@@ -445,9 +482,22 @@ def run_staged_assembly_build(
 
 
 def run_analysis_file(
-    path, *, checkpoint_path=None, require_mates=False, reopened_receipts=None, **callbacks
+    path,
+    *,
+    checkpoint_path=None,
+    require_mates=False,
+    reopened_receipts=None,
+    source_receipts=None,
+    jobs_root=None,
+    **callbacks,
 ):
-    """Preflight by default. Explicit callbacks enable staged execution only."""
+    """Preflight by default. Explicit callbacks enable staged execution only.
+
+    For offline verification pass reopened_receipts keyed by document and the
+    checkpoint. jobs_root locates committed alias attachments. Older assemblies
+    missing inertia can supply source_receipts[doc_key] with saved and export
+    job receipts for the exact source snapshot.
+    """
     from creo_mechdog.crosscad.__main__ import _read_strict_json
 
     doc = _read_strict_json(Path(path))
@@ -456,7 +506,11 @@ def run_analysis_file(
     if reopened_receipts is not None:
         if callbacks or checkpoint_path is None:
             raise ValueError("Verification requires a checkpoint and no write callbacks")
-        return _verify_run(doc, Path(checkpoint_path), reopened_receipts, require_mates)
+        return _verify_run(
+            doc, Path(checkpoint_path), reopened_receipts, require_mates, source_receipts, jobs_root
+        )
+    if source_receipts is not None or jobs_root is not None:
+        raise ValueError("Source evidence and job attachments require reopened receipts")
     if not callbacks:
         plan = plan_creo_analysis_assembly_build(doc, allow_placeholder_ids=True)
         if plan.get("ok") and require_mates and plan["counts"]["total_deferred_mates"]:
@@ -469,10 +523,12 @@ def run_analysis_file(
     )
 
 
-def _verify_run(doc, checkpoint_path, receipts, require_mates):
+def _verify_run(doc, checkpoint_path, receipts, require_mates, source_receipts, jobs_root):
     """Verify a completed run with original terminal receipts, without writes."""
     from creo_mechdog.crosscad.analysis_doc import verify_analysis_baseline
     from creo_mechdog.crosscad.assembly_map import verify_reopened_assembly_instances
+    from creo_mechdog.crosscad.reload_evidence import bind_instances
+    from creo_mechdog.paths import SOURCE_PATHS
 
     plan = plan_creo_analysis_assembly_build(doc, allow_placeholder_ids=True)
     if not plan.get("ok"):
@@ -511,9 +567,11 @@ def _verify_run(doc, checkpoint_path, receipts, require_mates):
                 expected_model_id=reg["model_id"],
                 expected_revision=reg["revision"],
                 expected_job_id=st["job_id"],
+                source_evidence=(source_receipts or {}).get(dk),
             )
             if step["kind"] == "assembly":
                 inspections[dk] = receipt.get("result", receipt)["inspection"]
+        bind_instances(doc, receipts, state["completed_registry"], jobs_root or SOURCE_PATHS.jobs)
         pose = verify_reopened_assembly_instances(
             doc,
             inspections,

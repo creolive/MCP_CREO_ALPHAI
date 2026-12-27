@@ -664,6 +664,33 @@ def select_regions(
     return primitives
 
 
+def _reopened_cells(section):
+    if "selected_points_mm" in section:
+        cells, _, _ = _analyze_components(section["profile_m"])
+        selected = set()
+        for xy in section["selected_points_mm"]:
+            if len(xy) != 2 or not all(is_finite_number(x) for x in xy):
+                raise ValueError("Invalid reopened region probe")
+            point = complex(*xy)
+            hits = [i for i, c in enumerate(cells) if _cell_contains_strictly(point, c)]
+            if len(hits) != 1 or hits[0] in selected:
+                raise ValueError("Ambiguous reopened region probe")
+            if _cell_min_boundary_distance(point, cells[hits[0]]) <= BOUNDARY_EPS:
+                raise ValueError("Reopened probe on boundary")
+            selected.add(hits[0])
+        return cells, selected
+    rows = section["regions"]
+    if not rows or any(type(r["selected"]) is not bool for r in rows):
+        raise ValueError("Missing selection state")
+    cells = []
+    for row in rows:
+        group, _, _ = _analyze_components(row["profile_m"])
+        if len(group) != 1:
+            raise ValueError("Ambiguous reopened profile")
+        cells.append(group[0])
+    return cells, {i for i, row in enumerate(rows) if row["selected"]}
+
+
 def measure_reopened_regions(entry, check, inspection):
     """Use only independent reopened section cells in sketch-local mm.
 
@@ -686,16 +713,7 @@ def measure_reopened_regions(entry, check, inspection):
     ):
         return
     try:
-        rows = section["regions"]
-        if not rows or any(type(r["selected"]) is not bool for r in rows):
-            return
-        cells = []
-        for row in rows:
-            group, _, _ = _analyze_components(row["profile_m"])
-            if len(group) != 1:
-                return
-            cells.append(group[0])
-        selected = {i for i, row in enumerate(rows) if row["selected"]}
+        cells, selected = _reopened_cells(section)
         area = sum(cells[i].area_mm2 for i in selected)
         entry["measured"] = {
             "selected_region_count": len(selected),

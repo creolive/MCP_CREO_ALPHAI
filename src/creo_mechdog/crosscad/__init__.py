@@ -87,6 +87,7 @@ from creo_mechdog.crosscad.profile import (
     load_mapping_matrix,
     validate_profile,
 )
+from creo_mechdog.crosscad.reload_evidence import with_reopened_sections
 
 __all__ = [
     "ALLOWED_SCHEMA_VERSIONS",
@@ -145,6 +146,7 @@ __all__ = [
     "resolve_graph_parameter_pointer",
     "resolve_rebuilt_parameter_target",
     "run_analysis_file",
+    "with_reopened_sections",
     "run_staged_assembly_build",
     "summarize_analysis_doc",
     "symmetric_eigen_3x3",

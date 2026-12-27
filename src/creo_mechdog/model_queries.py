@@ -1211,6 +1211,11 @@ def inspect_page(
         if serialized_size(response) > RESPONSE_BUDGET:
             response["data"][name].pop()
             if end == start:
+                if include_summary and serialized_size(record) < RESPONSE_BUDGET:
+                    raise ValueError(
+                        f"Inspection summary and {name} record together exceed 32 KiB; "
+                        f"retry section='{name}' with include_summary=false and limit=1"
+                    )
                 raise ValueError(
                     f"Single {name} record exceeds 32 KiB; request dimensions/feature_geometry/sketch_dimensions separately or inspect a narrower section"
                 )

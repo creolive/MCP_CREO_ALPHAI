@@ -26,14 +26,13 @@ import crosscad_ir
 from creo_mechdog.crosscad.assembly_export import normalize_assembly_level
 from creo_mechdog.crosscad.baseline import (
     GeometricBaseline,
+    _extract_creo_inertia,
     symmetric_eigen_3x3,
 )
 from creo_mechdog.crosscad.profile import (
     ALLOWED_SCHEMA_VERSIONS,
-    NEW_PROFILE_120,
     PROFILE_120_SCHEMA,
     _is_creo_circle_anchor,
-    _node_path_prefix,
     _resolve_json_path,
     _select_crosscad_ir_profile,
     default_profile_version,
@@ -105,19 +104,10 @@ def _self_check_exported_graph(graph: dict[str, Any], gaps: list[dict[str, Any]]
         code = str(err.get("code") or "")
         path = str(err.get("path") or "$")
         msg = str(err.get("message") or "")
-        node_prefix = _node_path_prefix(path)
-        target_node = _resolve_json_path(graph, node_prefix) if node_prefix else None
         if (
             code in ("CROSSCAD_PROFILE_INVALID", "SCHEMA_VALIDATION_ERROR")
             and "'near' is a required property" in msg
             and _is_creo_circle_anchor(_resolve_json_path(graph, path))
-        ):
-            continue
-        if (
-            sv == PROFILE_120_SCHEMA
-            and isinstance(target_node, dict)
-            and target_node.get("type") in NEW_PROFILE_120
-            and code in ("UNKNOWN_NODE_TYPE", "CROSSCAD_PROFILE_INVALID", "SCHEMA_VALIDATION_ERROR")
         ):
             continue
         gaps.append(
@@ -1243,6 +1233,20 @@ def build_creo_external_baseline(
         "topology": topology,
         "tolerance_tier": "core",
     }
+    if raw.get("model_type") == "assembly" and principal_m5 and inertia_raw.get("principal_axes"):
+        # Keep Toolkit's paired axes. Its reported cg tensor can zero small
+        # products of inertia, losing orientation on large assemblies.
+        _, moments, axes, reason = _extract_creo_inertia({"inertia": inertia_raw})
+        if (
+            reason
+            or not axes
+            or not moments
+            or not all(is_vec3(v) for v in inertia_raw["principal_axes"])
+            or len(inertia_raw["principal_axes"]) != 3
+        ):
+            raise ValueError("Invalid assembly principal axes")
+        out_baseline["principal_moments_m5"] = moments
+        out_baseline["principal_axes"] = axes
     if area_source:
         out_baseline["surface_area_source"] = str(area_source)
     if quilts_raw:
@@ -1267,6 +1271,22 @@ def creo_baseline_to_geometric(baseline: dict[str, Any]) -> GeometricBaseline:
             [float(ic["Ixz"]), float(ic["Iyz"]), float(ic["Izz"])],
         ]
         evals, evecs = symmetric_eigen_3x3(tensor)
+        if "principal_axes" in baseline and baseline.get("source_cad") == "creo":
+            axes = baseline["principal_axes"]
+            moments = baseline.get("principal_moments_m5")
+            if not (
+                is_vec3(moments)
+                and isinstance(axes, list)
+                and len(axes) == 3
+                and all(is_vec3(v) for v in axes)
+                and all(
+                    abs(sum(x * y for x, y in zip(a, b)) - int(i == j)) <= 1e-6
+                    for i, a in enumerate(axes)
+                    for j, b in enumerate(axes)
+                )
+            ):
+                raise ValueError("Invalid Creo principal system")
+            evals, evecs = moments, axes
     bb = baseline.get("bbox")
     bmin = bb.get("min_m") if isinstance(bb, dict) else None
     bmax = bb.get("max_m") if isinstance(bb, dict) else None

@@ -1,6 +1,6 @@
-# MCP_CREO_MechDog 0.126.0
+# MCP_CREO_MechDog 0.127.0
 
-![version](https://img.shields.io/badge/version-0.125.1-blue) ![license](https://img.shields.io/badge/license-MIT-green) ![platform](https://img.shields.io/badge/platform-Windows%20x64-lightgrey) ![python](https://img.shields.io/badge/python-3.12%2B-blue) ![Creo](https://img.shields.io/badge/Creo-9%20%2F%2010%20%2F%2012-orange) ![MCP](https://img.shields.io/badge/MCP-stdio-purple)
+![version](https://img.shields.io/badge/version-0.127.0-blue) ![license](https://img.shields.io/badge/license-MIT-green) ![platform](https://img.shields.io/badge/platform-Windows%20x64-lightgrey) ![python](https://img.shields.io/badge/python-3.12%2B-blue) ![Creo](https://img.shields.io/badge/Creo-9%20%2F%2010%20%2F%2012-orange) ![MCP](https://img.shields.io/badge/MCP-stdio-purple)
 
 ## 实机建模展示
 
@@ -15,7 +15,7 @@
 
 [CrossCAD-IR 跨 CAD 规范](https://github.com/wudahua/CrossCAD-IR) · [实机互通能力矩阵](https://github.com/wudahua/CrossCAD-IR#实机互通能力矩阵由-evidence-自动生成)
 
-当前正式版 **0.126.0**（2026-12-27 MINOR，公开工具 130 / 默认 compact 20，内置种子 12 枚，内置工程配方 15 篇，**重编 `creo_worker.exe`**）。交付运动眼镜 CrossCAD IR 反馈快赢包（`FEAT-260`、`FEAT-261` 与 `BUG-373`–`BUG-378`）：`surface_sweep` C1 在圆截面+Z 直线之外新增开放 `line`/`arc` 截面单链沿正交平面内开放 `line`/`arc` 路径单链扫掠；`mirror_body` 纳入受限 C1（C1 自动编译 **34/38 → 35/38**），支持可加实体特征回放镜像与唯一活动实体整件合并镜像；裁剪目标离线诊断精确区分“候选不唯一”与“超出 C1 平面裁剪子集”，同计划以标签引用 `surface_trim` 面组镜像在预检拒绝并指引 `kind='quilt'` + `kept_quilt_id` 两步绕行，`sweep.profile` 误传 IR `kind` 给出原生 `'type'` 判别字段语法指引，`surface_trim` 回执新增 `kept_quilt_visit_code_name`/`kept_quilt_source_note` 解释 `-4` 正常回退，`creo_server_info.skill_sync` 增加源码版本不一致的 `startup_stale` 提示并新增 Skill 基线版本防漂移门禁。本版同时合并了 `0.125.1`（`DEV-143` 分色实机装配展示与原图入包）与 `0.125.0`（CrossCAD-IR M3：`CR-09` CATIA 来源方向解析与点轴通孔、`CR-08` L3 证据生成器，服务声明保持 L2），以及 `0.123.0`/`0.124.0` 全部能力。开放台账维持 **3** 项（`FEAT-123`/`FEAT-032` SDK 边界保留项 + 部分交付项 `FEAT-257`）。[版本说明](docs/release-notes/RELEASE_NOTES_0.126.0.md) · [发布记录](docs/validation/RELEASE-0.126.0.md) · [GitHub Release](https://github.com/wudahua/MCP_CREO_MechDog/releases/tag/v0.126.0) · [上一版 0.125.1](docs/release-notes/RELEASE_NOTES_0.125.1.md)
+当前正式版 **0.127.0**（2026-12-27 MINOR，公开工具 130 / 默认 compact 20，内置种子 12 枚，内置工程配方 15 篇；合入 `FEAT-257` 含 `native/ir_source_assembly.cpp` 1 行惯量导出并已重编 `creo_worker.exe`）。交付 `DEV-144`、`BUG-379` 与 `FEAT-257` Creo 侧子项：升锁 `crosscad-ir @ git+https://github.com/wudahua/CrossCAD-IR@v1.2.0`，拆除 `surface_cut`/`var_fillet` 临时预览豁免，全面执行 Profile `1.2.0` 冻结契约（`surface_cut` 仅接受 `side∈{"positive","negative"}`、`var_fillet` `edges` 必填且 `control_points` 与 `start_radius+end_radius` 严格互斥并禁 `radii`/`edge_index`），对齐缺省 `box` 基准面为 `front`（`+Z`），修正手写夹具证据出处规则并补齐 BR-03 `N1~N4` 与 `surface_cut_var_fillet` 解析基准；合入 `FEAT-257` 重开截面补证、快照实例绑定、装配惯量导出与首凸台方向修复。Creo 10 实机串行跑通 **7/7** 新目标（BR-03 `N1~N4`、`surface_cut_var_fillet.json` 与首次真实 `catia -> creo` 两套 CATIA `v1.1.0` 原生交接包），全部 `PASS_CORE_STRICT`、6/6 全非空指标、`verify_mode="final_reload"`。服务声明保持 `"L2"`。开放台账维持 **3** 项（`FEAT-123`/`FEAT-032` SDK 边界保留项 + 部分交付项 `FEAT-257`）。[版本说明](docs/release-notes/RELEASE_NOTES_0.127.0.md) · [发布记录](docs/validation/RELEASE-0.127.0.md) · [GitHub Release](https://github.com/wudahua/MCP_CREO_MechDog/releases/tag/v0.127.0) · [上一版 0.126.0](docs/release-notes/RELEASE_NOTES_0.126.0.md)
 
 > 让 AI 客户端通过 MCP，直接在 Creo Parametric 里创建**原生可编辑的参数化特征**——不是导出死网格，也不是脚本录屏模拟。
 

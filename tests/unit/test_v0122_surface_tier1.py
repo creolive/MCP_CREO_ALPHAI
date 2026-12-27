@@ -271,8 +271,8 @@ class CrossCADProfile120Tests(unittest.TestCase):
         with self.assertRaises(CrossCADCompilationError):
             compile_sw_graph(bad_graph)
 
-    def test_surface_cut_and_var_fillet_lowering(self):
-        graph = {
+    def _cut_and_fillet_graph(self):
+        return {
             "schema_version": "crosscad-ir/1.2",
             "extrude_direction_basis": "sketch_frame",
             "units": "meters",
@@ -313,7 +313,7 @@ class CrossCADProfile120Tests(unittest.TestCase):
                     ],
                 },
                 {"id": "q_cut", "type": "surface_planar", "sketch": "sk2"},
-                {"id": "sc1", "type": "surface_cut", "surface": "q_cut", "flip_side": True},
+                {"id": "sc1", "type": "surface_cut", "surface": "q_cut", "side": "negative"},
                 {
                     "id": "vf1",
                     "type": "var_fillet",
@@ -325,6 +325,99 @@ class CrossCADProfile120Tests(unittest.TestCase):
                 },
             ],
         }
+
+    def test_cut_direction_fields(self):
+        for fields, expected in (
+            ({}, "positive"),
+            ({"side": "positive"}, "positive"),
+            ({"side": "negative"}, "negative"),
+        ):
+            with self.subTest(fields=fields):
+                graph = self._cut_and_fillet_graph()
+                cut = graph["nodes"][-2]
+                cut.pop("side", None)
+                cut.update(fields)
+                ops = compile_sw_graph(graph).operations
+                self.assertEqual(next(o for o in ops if o.get("label") == "sc1")["side"], expected)
+        for fields in (
+            {"flip_side": False},
+            {"flip_side": True},
+            {"flip": True},
+            {"side": "side1"},
+            {"side": "side2"},
+            {"side": "flip"},
+            {"side": "up"},
+            {"flip_side": 1},
+        ):
+            with self.subTest(fields=fields):
+                graph = self._cut_and_fillet_graph()
+                cut = graph["nodes"][-2]
+                cut.pop("side", None)
+                cut.update(fields)
+                self.assertFalse(validate_profile(graph).ok)
+
+    def test_var_fillet_radius_forms(self):
+        controls = [{"point": [0.04, 0.03, 0], "radius": 0.001}, {"ratio": 1, "radius": 0.003}]
+        for fields in (
+            {"control_points": controls},
+            {"start_radius": 0.001, "end_radius": 0.003},
+        ):
+            with self.subTest(fields=fields):
+                graph = self._cut_and_fillet_graph()
+                blend = graph["nodes"][-1]
+                del blend["control_points"]
+                blend.update(fields)
+                ops = compile_sw_graph(graph).operations
+                radii = next(o for o in ops if o.get("label") == "vf1")["variable_radii"]
+                first = {"ratio": 0.0} if "start_radius" in fields else {"point": [40.0, 30.0, 0.0]}
+                self.assertEqual(radii, [dict(first, radius=1.0), {"ratio": 1.0, "radius": 3.0}])
+        for fields in (
+            {},
+            {"radii": controls},
+            {"radii": [0.001, 0.002]},
+            {"control_points": controls, "start_radius": 0.001, "end_radius": 0.003},
+            {"start_radius": 0.001},
+            {"control_points": []},
+            {"control_points": controls, "edges": []},
+        ):
+            with self.subTest(fields=fields):
+                graph = self._cut_and_fillet_graph()
+                blend = graph["nodes"][-1]
+                del blend["control_points"]
+                blend.update(fields)
+                self.assertFalse(validate_profile(graph).ok)
+        # Missing edges and global edge_index must be rejected offline.
+        g_no_edges = self._cut_and_fillet_graph()
+        del g_no_edges["nodes"][-1]["edges"]
+        self.assertFalse(validate_profile(g_no_edges).ok)
+        g_idx = self._cut_and_fillet_graph()
+        g_idx["nodes"][-1]["edge_index"] = 0
+        rep_idx = validate_profile(g_idx)
+        self.assertFalse(rep_idx.ok)
+        self.assertIn("TOPOLOGY_INDEX_IN_EXCHANGE", [e["code"] for e in rep_idx.errors])
+
+    def test_box_default_datum_is_front_and_explicit_top_preserved(self):
+        for ref, expected_u, expected_v in (
+            (None, [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
+            ({"datum": "top"}, [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]),
+        ):
+            with self.subTest(ref=ref):
+                box = {"id": "b1", "type": "box", "width": 0.08, "depth": 0.06, "height": 0.02}
+                if ref is not None:
+                    box["ref"] = ref
+                graph = {
+                    "schema_version": "crosscad-ir/1.2",
+                    "extrude_direction_basis": "sketch_frame",
+                    "units": "meters",
+                    "nodes": [box],
+                }
+                compiled = compile_sw_graph(graph)
+                sk = next(o for o in compiled.operations if o["op"] == "sketch")
+                self.assertEqual(sk["plane"]["u_axis"], expected_u)
+                self.assertEqual(sk["plane"]["v_axis"], expected_v)
+
+    def test_surface_cut_and_var_fillet_lowering(self):
+        graph = self._cut_and_fillet_graph()
         rep = validate_profile(graph)
         self.assertTrue(rep.ok, rep.errors + rep.gaps)
         compiled = compile_sw_graph(graph)

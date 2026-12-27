@@ -943,8 +943,7 @@
       "required_fields": [
         "id",
         "type",
-        "control_points|radii|start_radius+end_radius",
-        "edges|edge_indices|edge_conditions"
+        "edges"
       ],
       "preconditions": [
         "at least 2 positive finite radius control points (ratio in [0,1] or 3D point in meters) or start_radius + end_radius",

@@ -2209,6 +2209,7 @@ def _compile_node(
     gaps: list[dict[str, Any]],
     warnings: list[dict[str, Any]],
     skip_sw_datum_flip: bool = False,
+    canonical_datum: bool = False,
     catia_source: bool = False,
 ) -> tuple[list[dict[str, Any]], list[str], list[str]]:
     """Compile one validated SW graph node to Creo operation dicts."""
@@ -2279,7 +2280,7 @@ def _compile_node(
                 hint="Expand to sketch (with explicit frame) + extrude.",
             )
             return ops, op_nodes, produced
-        datum = ref.get("datum", "top")
+        datum = ref.get("datum", "front")
         offset_m = float(ref.get("offset", 0.0))
         hw = float(node["width"]) * 500.0
         hd = float(node["depth"]) * 500.0
@@ -2421,7 +2422,18 @@ def _compile_node(
                     # datum='front', offset=-0.01, f_normal=-Z), reversed is already
                     # relative to the outward sketch frame normal. Flipping it sends
                     # the boss inward with zero added volume.
-                    if abs(sk_offset) > 1e-12 and sk_offset * dot_fd > 0.0:
+                    # A first boss cannot be supported by an existing solid face.
+                    # Its offset is a datum location, not evidence of face support.
+                    datum_boss = mode == "add" and all(
+                        prev.get("type") in ("sketch", "plane", "axis")
+                        for prev in graph_nodes[:pos]
+                    )
+                    if (
+                        not canonical_datum
+                        and not datum_boss
+                        and abs(sk_offset) > 1e-12
+                        and sk_offset * dot_fd > 0.0
+                    ):
                         warnings.append(
                             {
                                 "code": "CROSSCAD_OFFSET_FACE_FLIPPED_FRAME_KEPT",
@@ -3576,8 +3588,23 @@ def _compile_node(
 
     elif ntype == "surface_cut":
         side_raw = node.get("side")
-        flip = node.get("flip_side") is True
-        side = "negative" if (flip or side_raw in ("negative", "flip", "side2")) else "positive"
+        if "flip_side" in node or "flip" in node or side_raw not in (None, "positive", "negative"):
+            raise CrossCADCompilationError(
+                "CROSSCAD_PROFILE_INVALID",
+                "surface_cut accepts only side in {'positive', 'negative'} in Layer 1; "
+                "run crosscad-ir normalize first for legacy flip_side/flip aliases.",
+                errors=[
+                    {
+                        "code": "CROSSCAD_PROFILE_INVALID",
+                        "node_id": node_id,
+                        "path": f"surface_cut:{node_id}",
+                        "message": f"Invalid surface_cut direction fields (side={side_raw!r}).",
+                    }
+                ],
+                gaps=gaps,
+                warnings=[],
+            )
+        side = "negative" if side_raw == "negative" else "positive"
         ops.append(
             {
                 "op": "solidify",
@@ -3595,7 +3622,7 @@ def _compile_node(
         refs = _compile_edge_refs(node, node_id=node_id, node_type=ntype, gaps=gaps)
         if not refs:
             return ops, op_nodes, produced
-        raw_pts = node.get("control_points") or node.get("radii")
+        raw_pts = node.get("control_points")
         var_radii: list[dict[str, Any]] = []
         if isinstance(raw_pts, list) and len(raw_pts) >= 2:
             for pt in raw_pts:
@@ -4037,6 +4064,7 @@ def compile_sw_graph(
                             gaps=gaps,
                             warnings=warnings,
                             skip_sw_datum_flip=skip_sw_datum_flip,
+                            canonical_datum=direction_basis == "canonical_datum",
                             catia_source=effective_source_cad == "catia",
                         )
                         node_gaps = gaps[gap_before:]
@@ -4087,6 +4115,7 @@ def compile_sw_graph(
                 gaps=gaps,
                 warnings=warnings,
                 skip_sw_datum_flip=skip_sw_datum_flip,
+                canonical_datum=direction_basis == "canonical_datum",
                 catia_source=effective_source_cad == "catia",
             )
             node_gaps = gaps[gap_before:]
