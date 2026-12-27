@@ -18,5 +18,5 @@
 ## 升级提示、门禁与未测范围
 
 - **无需重编 `creo_worker.exe`**；已有开发环境更新源码后请同步安装锁定依赖（`python -m pip install -r requirements.lock.txt` 或在开发机将 `crosscad-ir` 指向匹配 `v1.1.2` 的本地源码）并重启 MCP 服务。
-- 全量单元测试与离线门禁结果见 [RELEASE-0.123.0.md](../validation/RELEASE-0.123.0.md)。
+- 全量单元测试通过（以本版绑定的 `tools/test_unit.py` 报告与发布后回填为准）；`check_backlog_counts.py`、`check_doc_links.py`、`check_doc_drift.py`、`crosscad_parity_check.py` 与 `crosscad-ir conformance run --level L1/L2` 均退出码 0，完整记录见 [RELEASE-0.123.0.md](../validation/RELEASE-0.123.0.md)。
 - 未测范围：本版无 C++ 原生执行器改动，未重跑 Creo 10/9/12.4 实机建模与全量 56 场景黑盒（沿用 `v0.122.0` 实机 7/7 与 `v0.121.0` 黑盒 56/56 证据）；CrossCAD-IR M2（`crosscad-ir/1.2` 统一与 `crosscad_ir.baseline` 切换）待 `CrossCAD-IR@v1.2.0` 发布后排期；`FEAT-257` 仍保留独立机器 B / SW 消费端跨端复核。
