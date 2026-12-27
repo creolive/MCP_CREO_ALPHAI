@@ -2,6 +2,48 @@
 
 本文件补记 DEV-075 指出的缺口：`RELEASING.md` 第 7 步要求「发布后用 `gh release view` 或 `tools/check_release_assets.py --tag <tag>` 核对远端恰有四个附件、两个 sidecar 与对应远端 ZIP 摘要一致」。本文件仅保留当前版本及上一版本的发布后核对段落，`v0.95.0` 及更早历史核对记录永久归档在 Git 标签 `archive/pre-docs-cleanup-v0.96.1`。
 
+## v0.122.0
+
+### v0.122.0 发布后核对
+
+- Release: https://github.com/wudahua/MCP_CREO_MechDog/releases/tag/v0.122.0
+
+2026-12-27（Release 创建于 `2026-12-27T00:12:18Z` / 北京时间 `2026-12-27T08:12:18+08:00`，发布于 `2026-12-27T00:12:38Z` / 北京时间 `2026-12-27T08:12:38+08:00`）核对 GitHub Release（Release `499002994`，非草稿、非 Pre-release；附注标签 `v0.122.0` 的对象为 `787a76671ab1d483a5dc0899cae82f277f0c7f69`，解引用为目标提交 `a44539ba4537d605b01e22429f515cf211b5eccb`，与发布推送后、本回填提交前的远端 `refs/heads/main` 一致）：四附件与 Release 正文均已通过 `tools/check_release_assets.py --tag v0.122.0` 从远端逐个下载复核并退出码 0，输出 `v0.122.0: four assets downloaded and verified; both sidecars match; release body self-proof verified`。
+
+| 附件 | 字节数 | 远端 API SHA256 |
+| --- | ---: | --- |
+| `MCP_CREO_MechDog-0.122.0-source.zip` | 6,437,144 | `4fce616475e73c3cf4a55e3f06ae24783520a89a4bd35c1205698f1179d8daee` |
+| `MCP_CREO_MechDog-0.122.0-source.zip.sha256` | 102 | `76f13cf9dc51cd50db20fd987f77183abfb5021de9ab2657286a655ef90468b9` |
+| `MCP_CREO_MechDog-0.122.0-seed-library.zip` | 672,554 | `9d71216bae75effea33f21a00b7d9e9fb6a9e881bce2dad5acc7c74ff3627541` |
+| `MCP_CREO_MechDog-0.122.0-seed-library.zip.sha256` | 108 | `a580cd264b507b0b24983bcd0985be3e186684d5e7e3fa6d2cbf381d2adcc958` |
+
+远端 API digest 与本地实算、两个 sidecar 文本内容三方一致；源码包 sidecar 记录 `4fce6164…daee`（对应 `MCP_CREO_MechDog-0.122.0-source.zip`），种子包 sidecar 记录 `9d71216b…7541`（对应 `MCP_CREO_MechDog-0.122.0-seed-library.zip`）。Release 正文只含两个 ZIP 的 64 位 SHA256（验收执行器 SHA256 仅记前缀 `bfb77ebd…0245`）并声明摘要记在各自同名 sidecar 文件（`MCP_CREO_MechDog-0.122.0-source.zip.sha256` 与 `MCP_CREO_MechDog-0.122.0-seed-library.zip.sha256`）中，body 自证通过。
+
+发布提交 `a44539ba4537d605b01e22429f515cf211b5eccb` 在干净隔离 worktree（独立 `.venv`，`dirty=false`）上绑定 `tools/test_unit.py` 全量单测报告（`run_id=cea0ca6854ee400982cc0fd380c786c8`，源码指纹 `33e29c7bbf3b0360cbc78c0ff92f70ca5ca9f30897dd6be3db78a6899b40f736`，`source_file_count=1051`）共登记 6,255 项，14 项跳过，失败与错误均为 0（耗时 `465.844s`）；`CLEAN_TREE_SMOKE_MODULES` 5 套件解压冒烟在 `tools/package.py` 内实跑通过（1,424 文件）。本版含 C++ 原生变更，升级后需重编 `creo_worker.exe`（本机 Creo 10 验收构建 SHA256：`bfb77ebde1b01eb9d82a5edf11607f8045158cedc72c593461e85a982c390245`）；交付 `FEAT-259`（`surface_extend`、`delete_body`、`delete_quilt`、`surface_boundary_fill` 双路径探针 Fail-Closed 边界固化、`extrude(mode="surface")` 拔模与 `depth2_type="blind"/"to_surface"`、解除 `BUG-115` 同计划链路限制，以及 CrossCAD Profile `1.2.0` 38 词表 / C1 34 节点 / 级联 `trim_surface` / `surface_cut` / `var_fillet`），Creo 10 实机 `tools/live_tests/test_v0122_surface_tier1_live.py` 7/7 全通过（`41.15s`）。
+
+本段在 `main` 上回填；冻结源码包内的同版本段保持打包时点快照，不回改，已发布 Tag 与四附件不重传、不移动。
+
+## v0.121.0
+
+### v0.121.0 发布后核对
+
+- Release: https://github.com/wudahua/MCP_CREO_MechDog/releases/tag/v0.121.0
+
+2026-12-26（Release 创建于 `2026-12-26T14:49:27Z` / 北京时间 `2026-12-26T22:49:27+08:00`，发布于 `2026-12-26T14:49:46Z` / 北京时间 `2026-12-26T22:49:46+08:00`）核对 GitHub Release（Release `498520801`，非草稿、非 Pre-release；附注标签 `v0.121.0` 的对象为 `be0588febdcb8d64f9a44ed5792b6f102353a5cf`，解引用为目标提交 `bdfbdc0f5c5e1eddf9c886752d1d393df6fefd54`，与发布推送后、本回填提交前的远端 `refs/heads/main` 一致）：四附件与 Release 正文均已通过 `tools/check_release_assets.py --tag v0.121.0` 从远端逐个下载复核并退出码 0，输出 `v0.121.0: four assets downloaded and verified; both sidecars match; release body self-proof verified`。
+
+| 附件 | 字节数 | 远端 API SHA256 |
+| --- | ---: | --- |
+| `MCP_CREO_MechDog-0.121.0-source.zip` | 6,407,934 | `d6f6428c6a9d70d6fd356090f460f4feb2a3dfe625bfbf6326ca52ab217769bc` |
+| `MCP_CREO_MechDog-0.121.0-source.zip.sha256` | 102 | `7f9b9c666f258ea5fd4961cb294208eb90eb4b33a9b8efe7913b36523cded73a` |
+| `MCP_CREO_MechDog-0.121.0-seed-library.zip` | 672,554 | `6ce3e5c4b18d3a6b9f118981d553550f244d3c189422a26edd8bd81f4818f435` |
+| `MCP_CREO_MechDog-0.121.0-seed-library.zip.sha256` | 108 | `4d5a3820ce384beb510491d07a8cb09660134112e96c75ab00206d2b2e57720f` |
+
+远端 API digest 与本地实算、两个 sidecar 文本内容三方一致；源码包 sidecar 记录 `d6f6428c…69bc`（对应 `MCP_CREO_MechDog-0.121.0-source.zip`），种子包 sidecar 记录 `6ce3e5c4…f435`（对应 `MCP_CREO_MechDog-0.121.0-seed-library.zip`）。Release 正文只含两个 ZIP 的 64 位 SHA256 并声明摘要记在各自同名 sidecar 文件（`MCP_CREO_MechDog-0.121.0-source.zip.sha256` 与 `MCP_CREO_MechDog-0.121.0-seed-library.zip.sha256`）中，body 自证通过。
+
+发布提交 `bdfbdc0f5c5e1eddf9c886752d1d393df6fefd54` 在干净隔离 worktree（独立 `.venv`，`dirty=false`）上绑定 `tools/test_unit.py` 全量单测报告（`run_id=be61866557d04571b933b6b405c76f0e`，源码指纹 `1d7895c41cf94f09dfb7aaedd72242696505bdfd33210f839e4455505ba4893f`，`source_file_count=1047`）共登记 6,246 项，14 项跳过，失败与错误均为 0（耗时 `454.797s`）；`CLEAN_TREE_SMOKE_MODULES` 5 套件解压冒烟在 `tools/package.py` 内实跑通过（1,417 文件）。本版为纯 Python / Skill / 配方 / 文档 MINOR 变更，无需重编 `creo_worker.exe`；扩展 `FEAT-257` 阶段 4B 参数联动（Creo 10 实机 `test_v0121_feat257_param_edit_live.py` 4/4 全通过、`88.99s`、4 组恢复误差均为 `0.0 mm³`），交付 `FEAT-258`（`sheetmetal_flange` 嵌套 schema 展开、180° 闭合卷边实体等效配方 `sheetmetal_closed_hem` 及 Creo 10 全量 **56/56** 公开 MCP 黑盒回归 `run_id=e21456`、`320.578s`）。
+
+本段在 `main` 上回填；冻结源码包内的同版本段保持打包时点快照，不回改，已发布 Tag 与四附件不重传、不移动。
+
 ## v0.120.1
 
 ### v0.120.1 发布后核对

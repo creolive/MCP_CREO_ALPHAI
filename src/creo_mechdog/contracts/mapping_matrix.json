@@ -1,13 +1,14 @@
 {
-  "matrix_version": "1.1.0",
+  "matrix_version": "1.2.0",
   "license": "MIT",
-  "profile_version": "1.1.0",
+  "profile_version": "1.2.0",
   "ir_schema_versions": [
     "0.8.0-mechdog-draft",
     "crosscad-ir/1.0",
-    "crosscad-ir/1.1"
+    "crosscad-ir/1.1",
+    "crosscad-ir/1.2"
   ],
-  "node_count": 36,
+  "node_count": 38,
   "tiers": [
     "Core",
     "Expanded",
@@ -684,7 +685,7 @@
       ],
       "gap_reason_code": "GAP_EXT_PRECONDITION_FAILED",
       "sw_phase2_op": "trim_surface",
-      "notes": "C1: unique XY rectangular sheet, crossing straight tool sketch, one keep pick. End the plan after trim (BUG-115)."
+      "notes": "C1: XY rectangular/trimmed sheet, crossing datum or straight tool sketch, one keep pick. Supports cascaded trim_surface -> knit_surface -> solidify/thicken (BUG-115 resolved in v0.122.0)."
     },
     {
       "index": 28,
@@ -904,6 +905,53 @@
       "gap_reason_code": "GAP_EXT_PRECONDITION_FAILED",
       "sw_phase2_op": "surface_fill",
       "notes": "Planar fill only. No edge indices, solid output or merge."
+    },
+    {
+      "index": 37,
+      "node_type": "surface_cut",
+      "domain": "part",
+      "tier": "Core",
+      "secondary_tier": null,
+      "creo_op": "solidify",
+      "creo_ops": [
+        "solidify"
+      ],
+      "required_fields": [
+        "id",
+        "type",
+        "surface"
+      ],
+      "preconditions": [
+        "surface references an earlier surface-producing node",
+        "optional side in {positive, negative, flip, side1, side2} or flip_side boolean"
+      ],
+      "gap_reason_code": null,
+      "sw_phase2_op": "surface_cut",
+      "notes": "Profile 1.2.0: lowers to solidify(mode='cut', reference={'kind':'quilt_feature','label':surface}, side=...)."
+    },
+    {
+      "index": 38,
+      "node_type": "var_fillet",
+      "domain": "part",
+      "tier": "Core",
+      "secondary_tier": null,
+      "creo_op": "round",
+      "creo_ops": [
+        "round"
+      ],
+      "required_fields": [
+        "id",
+        "type",
+        "control_points|radii|start_radius+end_radius",
+        "edges|edge_indices|edge_conditions"
+      ],
+      "preconditions": [
+        "at least 2 positive finite radius control points (ratio in [0,1] or 3D point in meters) or start_radius + end_radius",
+        "all edge anchors resolved (anchor_unresolved!=true)"
+      ],
+      "gap_reason_code": "GAP_ANCHOR_MATCH_FAILED",
+      "sw_phase2_op": "var_fillet",
+      "notes": "Profile 1.2.0: lowers to round(variable_radii=..., references=..., transitions=...)."
     }
   ]
 }

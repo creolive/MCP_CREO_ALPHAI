@@ -571,7 +571,10 @@ void generic_surface_offset(const J &op) {
         {"source", distance_available ? J("volume_over_source_area") : J(nullptr)},
         {"query_code", planarity.visit_ok ? J(nullptr) : J((int)planarity.query_code)},
         {"reason", distance_reason ? J(distance_reason) : J(nullptr)}};
+    int offset_quilt_id = verified_feature_quilt(f);
     J extra = {{"target_quilt_id", quilt_id},
+               {"quilt_id", offset_quilt_id >= 0 ? J(offset_quilt_id) : J(nullptr)},
+               {"result_quilt_id", offset_quilt_id >= 0 ? J(offset_quilt_id) : J(nullptr)},
                {"source_area_mm2", area_known ? J(source_area) : J(nullptr)},
                {"source_area_status", source_area_status},
                {"offset_distance_mm", op["distance"]},

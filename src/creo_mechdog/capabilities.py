@@ -90,6 +90,9 @@ REGISTERED_OPERATIONS = (
     "solidify",
     "redefine_solidify_body",
     "surface_trim",
+    "surface_extend",
+    "delete_body",
+    "delete_quilt",
     "surface_loft",
     "surface_boundary_fill",
     "surface_round",
@@ -167,13 +170,14 @@ UNAVAILABLE_OPERATIONS: dict[str, str] = {
     # 1540.0 mm2, both saved and reloaded), so the gate is gone. It goes back here
     # if a later release cannot repeat that; Creo 10 is still unverified.
     "surface_boundary_fill": (
-        "DEV-078 four-boundary two-direction blend is offline only and not published; "
-        "the previous single-direction candidate creates and extracts (ProFeatureWithoptionsCreate=0, "
-        "ProFeatureElemtreeExtract=0) but regeneration fails with feature_status=6 "
-        "and produces no quilt (quilt visit -4, quilt_count=0, empty "
-        "element-error list); a planar 4-curve rectangle loop whose measured endpoint gap is "
-        "1.9e-31 mm reproduces it twice and rolls back, so the closed single-direction chain "
-        "does not yield a measurable filled surface; this evidence does not test the new route"
+        "Callback-free four-boundary two-direction blend is kernel-blocked on Creo 10.0.0.0 "
+        "(v0.122.0 live probes): Route A (INCOMPLETE + ProFeatureElemtreeExtract) creates with "
+        "create_code=0 / 0 element errors but ProFeatureElemtreeExtract returns -18; Route B "
+        "(direct complete Probbl.h tree without Extract) returns create_code=-2 "
+        "(PRO_TK_BAD_INPUTS) for TAN_COND_TYPE=0/1/2 because TAN_COND_FREE enum value is absent "
+        "from Creo 10/13.4 SDK headers. Earlier single-direction candidate also failed regen "
+        "(feature_status=6, quilt_count=0). Use resident-callback surface_loft (usable_now=true) "
+        "or closed double-b_spline sketch + surface_fill + quilt_merge instead."
     ),
 }
 
@@ -908,11 +912,14 @@ KNOWN_LIMITATIONS = (
     },
     {
         "id": "surface_boundary_fill_unavailable",
-        "condition": "non-planar closed boundary fill",
-        "release": "Creo 12.4 counter-evidence",
-        "evidence": "FEAT-039 H09 / surface_boundary_fill gate",
+        "condition": "callback-free four-boundary two-direction boundary fill",
+        "release": "Creo 10.0.0.0 & Creo 12.4 live probes",
+        "evidence": "FEAT-039 H09 / v0.122.0 Route A extract=-18, Route B create=-2 (tc=0/1/2)",
         "configurable": False,
-        "effect": "the tool is gated; planar sketch fill is unchanged",
+        "effect": (
+            "callback-free surface_boundary_fill stays gated; resident-callback surface_loft "
+            "and planar surface_fill remain available"
+        ),
     },
     {
         "id": "creo9_10_unverified",

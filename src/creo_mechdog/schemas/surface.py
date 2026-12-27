@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, StrictInt, model_validator
 
 from creo_mechdog.schema_base import Label, Positive, StrictModel
 from creo_mechdog.schemas.entities import SketchRef
@@ -143,4 +143,124 @@ class RedefineSolidifyBodyOp(StrictModel):
             raise ValueError(
                 "redefine_solidify_body body_id is only allowed with body_strategy='body_id'"
             )
+        return self
+
+
+class SurfaceExtendOp(StrictModel):
+    """Extend one or more one-sided boundary edges of a quilt (PRO_FEAT_EXTEND, v0.122.0).
+
+    Select boundary edges explicitly via ``reference`` / ``edges``, or pass ``quilt``
+    plus either ``edge_near=[x, y, z]`` (nearest one-sided boundary edge in mm) or
+    ``all_boundary_edges=True``. Only Creo 10 empirically verified extend types are
+    exposed: ``'same'`` (2, same curvature) and ``'tangent'`` (3, linear tangent).
+    """
+
+    op: Literal["surface_extend"]
+    label: Label
+    distance: Positive
+    extend_type: Literal["same", "tangent"] = "same"
+    flip: bool = False
+    quilt: dict[str, Any] | None = None
+    reference: dict[str, Any] | None = None
+    edges: list[dict[str, Any] | int] | None = None
+    edge_near: Annotated[list[float], Field(min_length=3, max_length=3)] | None = None
+    all_boundary_edges: bool = False
+
+    @model_validator(mode="after")
+    def _validate_targets(self):
+        if self.quilt is not None:
+            problem = quilt_reference_problem(self.quilt, allow_datum_plane=False)
+            if problem:
+                raise ValueError(f"surface_extend quilt {problem}")
+        has_explicit = self.reference is not None or (
+            self.edges is not None and len(self.edges) > 0
+        )
+        has_quilt_sel = self.edge_near is not None or self.all_boundary_edges
+        if self.edges is not None and len(self.edges) == 0:
+            raise ValueError("surface_extend edges must be non-empty when provided")
+        if self.reference is not None and self.edges is not None:
+            raise ValueError("surface_extend accepts either reference or edges, not both")
+        if has_explicit and has_quilt_sel:
+            raise ValueError(
+                "surface_extend cannot combine explicit reference/edges with edge_near/all_boundary_edges"
+            )
+        if self.edge_near is not None and self.all_boundary_edges:
+            raise ValueError(
+                "surface_extend accepts either edge_near or all_boundary_edges, not both"
+            )
+        if has_quilt_sel and self.quilt is None:
+            raise ValueError("surface_extend edge_near/all_boundary_edges requires quilt reference")
+        if not has_explicit and not has_quilt_sel:
+            raise ValueError(
+                "surface_extend requires reference/edges or quilt + (edge_near | all_boundary_edges=True)"
+            )
+        return self
+
+
+class DeleteBodyOp(StrictModel):
+    """Remove one or more active solid bodies (PRO_FEAT_REMOVEBODY, v0.122.0)."""
+
+    op: Literal["delete_body"]
+    label: Label
+    body_label: str | None = None
+    body_id: int | None = None
+    bodies: list[str | StrictInt | dict[str, Any]] | None = None
+
+    @model_validator(mode="after")
+    def _validate_targets(self):
+        provided = sum(
+            [
+                self.body_label is not None,
+                self.body_id is not None,
+                self.bodies is not None,
+            ]
+        )
+        if provided == 0:
+            raise ValueError(
+                "delete_body requires at least one target via body_label, body_id, or bodies"
+            )
+        if self.body_label is not None and not self.body_label.strip():
+            raise ValueError("delete_body body_label must be non-empty")
+        if self.body_id is not None and self.body_id < 0:
+            raise ValueError("delete_body body_id must be a nonnegative integer")
+        if self.bodies is not None:
+            if not self.bodies:
+                raise ValueError("delete_body bodies list must be non-empty")
+            for idx, entry in enumerate(self.bodies):
+                if isinstance(entry, bool):
+                    raise ValueError(f"delete_body bodies[{idx}] cannot be a boolean")
+                if isinstance(entry, int):
+                    if entry < 0:
+                        raise ValueError(f"delete_body bodies[{idx}] id must be nonnegative")
+                elif isinstance(entry, str):
+                    if not entry.strip():
+                        raise ValueError(f"delete_body bodies[{idx}] label must be non-empty")
+                elif isinstance(entry, dict):
+                    has_lbl = isinstance(entry.get("label"), str) and bool(entry["label"].strip())
+                    has_id = (
+                        isinstance(entry.get("id"), int)
+                        and not isinstance(entry.get("id"), bool)
+                        and entry["id"] >= 0
+                    )
+                    if not (has_lbl or has_id):
+                        raise ValueError(
+                            f"delete_body bodies[{idx}] object must contain non-empty 'label' or nonnegative 'id'"
+                        )
+                else:
+                    raise ValueError(f"delete_body bodies[{idx}] must be a label, id, or object")
+        return self
+
+
+class DeleteQuiltOp(StrictModel):
+    """Remove all surfaces of a target quilt (PRO_FEAT_RM_SURF, v0.122.0)."""
+
+    op: Literal["delete_quilt"]
+    label: Label
+    reference: dict[str, Any]
+
+    @model_validator(mode="after")
+    def _validate_quilt_ref(self):
+        problem = quilt_reference_problem(self.reference, allow_datum_plane=False)
+        if problem:
+            raise ValueError(f"delete_quilt reference {problem}")
         return self
