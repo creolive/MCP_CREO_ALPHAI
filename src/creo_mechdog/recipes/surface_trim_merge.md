@@ -28,7 +28,8 @@
 - **`extrude(mode="surface")`**: now allows `draft_angle` (degrees) and `depth2_type="blind"|"to_surface"` (as well as `start_offset` and `depth_type="to_surface"`).
 
 ## 1.5 Thicken 与 surface_trim 易错点（0.106.0）
-- `thicken` 引用曲面的字段名是 **`reference`**（如 `"reference": {"kind":"quilt_feature","label":"..."}`），不是 `quilt`；`side="symmetric"` 的 `thickness` 是**总壁厚**（每侧一半）；`new_body=true` 在 0.106.0 起真实新建独立体（仅限 `mode="add"`，回执看 `new_body_verified`）。
+- `thicken` 引用曲面的字段名是 **`reference`**（如 `"reference": {"kind":"quilt_feature","label":"..."}`），不是 `quilt`；`side="symmetric"` 的 `thickness` 是**总壁厚**（每侧一半）；`new_body=true` 在 0.106.0 起真实新建独立体（仅限 `mode="add"`，回执看 `new_body_verified`）。注意区分：**IR `thicken` 节点**在 `side="both"` 时的 `thickness`（米）是**单侧半厚 T**，总壁厚 `2T`，C1 编译器会自动乘 2 转成原生 `symmetric` 的总壁厚 mm；手工写原生 `thicken` 时则直接写总壁厚 mm（例如镜框 IR `0.0022` m `side="both"` → 原生 `thickness=4.4` mm，镜片 IR `0.001` m `side="both"` → 原生 `thickness=2.0` mm），不要盲抄 `README_REBUILD.md` 里把单侧值误称为“总壁厚”的文字。
+- 镜像裁剪后的独立加厚体：不要对 `surface_trim` 标签用 `mirror(references=[{"kind":"feature"/"quilt_feature","label":...}])`（`BUG-374` 预检拒绝），也不要传 `kind="body"`。C1 `mirror_body` 已自动为独立对称 `thicken` 生成“镜像上游源曲面特征 + 镜像草图重裁 + 对称加厚”；手工原生路线在**跨阶段**按 `mirror(references=[{"kind":"feature","label":"<上游未裁剪源曲面>"}], keep_original=True)` → `surface_trim(镜像片, 镜像工具, 镜像 keep_near_point)` → `thicken(new_body=True)` 执行（同计划 `kind="feature"` 会被 Python 实体回放适配拦截；`kind="quilt_feature"` 在 Creo 10 走 `PRO_FEAT_SRF_MDL` 镜像曲面片实机报 `ProError -1`）。C1 的 `mirror_body` 自动回放不依赖 ProMirror 面组镜像，而是镜像源曲面草图/截面并用原生 `sweep`/`surface_fill` 重建镜像片后重裁加厚。
 - `surface_trim.tool` 支持 `{"kind":"sketch","label":"..."}`（0.106.0 起自动展开为 `<trim_label>_curtain` 曲面拉伸帘面，仅配 `keep_near_point`，可选 `depth`/`direction`），也可传 `quilt`/`quilt_feature` 或 `datum_plane`/`curve` 引用。
 - `solidify` 引用曲面的字段名同样是 **`reference`**，保留侧参数名为 **`side`**（不是 `flip`）。
 - `redefine_solidify_body` 不适用于 `thicken`（会报 `FEAT070_THICKEN_NOT_REDEFINABLE`，提示改用 `thicken(new_body=true)` 重建）。

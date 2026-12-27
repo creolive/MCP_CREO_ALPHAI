@@ -281,6 +281,7 @@ def _merge_crosscad_ir_contract_checks(
                     compat_by_id[node_id]["status"] = "gap"
                     compat_by_id[node_id]["reason_code"] = "GAP_EXT_PRECONDITION_FAILED"
                     compat_by_id[node_id]["hint"] = msg
+                    compat_by_id[node_id]["message"] = msg
                 continue
 
         if code == "MISSING_SKETCH_FRAME":
@@ -322,6 +323,7 @@ def _merge_crosscad_ir_contract_checks(
             compat_by_id[node_id]["status"] = "error"
             compat_by_id[node_id]["reason_code"] = code
             compat_by_id[node_id]["hint"] = msg
+            compat_by_id[node_id]["message"] = msg
 
 
 def default_profile_version(schema_version: str | None) -> str:
@@ -1704,6 +1706,7 @@ def validate_profile(
                     "tier": "UNKNOWN",
                     "status": "error",
                     "reason_code": "UNKNOWN_NODE_TYPE",
+                    "message": f"Unknown node type {ntype!r}.",
                     "hint": "Use a node type registered in mapping_matrix.json.",
                 }
             )
@@ -3179,6 +3182,11 @@ def validate_profile(
                 "tier": meta["tier"],
                 "status": status,
                 "reason_code": reason_code,
+                "message": (
+                    node_errs[0]["message"]
+                    if node_errs
+                    else (node_gaps[0]["message"] if node_gaps else None)
+                ),
                 "hint": hint,
             }
         )

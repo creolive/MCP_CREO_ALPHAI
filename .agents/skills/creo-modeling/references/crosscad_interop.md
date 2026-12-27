@@ -39,6 +39,37 @@
 2. **离线预检与紧凑回执（`0.120.1` `BUG-371`）**：调用 `creo_execute_ir(ir_file=..., dry_run=true, response_detail="compact")`（或 `"summary"`/`"poll"`）不会吐出几百条原始错误导致截断，而是返回 **< 8 KB** 的聚合回执：含 `error_summary`（按错误码计数）、`total_error_count`、`errors` 前 20 条样例 + `truncated_error_count`、`suspected_skeleton_ir: true`、`skeleton_ir_stats` 与明确 `hint`（`response_detail="full"` 仍保留完整明细）。
 3. **止损铁律**：一旦识别为骨架文件，**立即停止建模尝试**，严禁凭空捏造草图几何、严禁导入实体冒充特征互转；保留现场并要求源端补全草图几何、坐标架与扁平节点类型后，输出标准 `crosscad-ir/1.0` 或 `crosscad-ir/1.1`（`units="meters"`）再提交。
 
+## 1.5 `crosscad-package/1` 交换包与 `thicken` 厚度契约（先读，避免盲走 IR 直通）
+
+SW 侧导出的 `crosscad-package/1` 目录通常包含：
+- `manifest.json`：`conformance_level`（上游规范一致性标称，如 `"L2"`）、可选的 `creo_ir_direct_supported` / `recommended_route`；
+- `README_REBUILD.md`：重建说明文字（**厚度口径可能与 IR/原生混写，见下方警示**）；
+- `parts/<key>.ir.json`：`crosscad-ir/1.x` Layer 1 特征图；
+- `parts/<key>.stages.json`：`mechdog-native-stages/1` **原生 `creo_execute_plan` 阶段配方**（已验证的精确原生操作序列）。
+
+### A. `crosscad_ir.validate()` L1 通过 ≠ `creo_execute_ir` C1 直通
+1. `crosscad_ir.validate()` 只检查 Layer 1 字段/引用/单位契约；C1 编译器是 38 种零件词表节点里的 35 种加上各节点内的受控子集。即使 `manifest.json` 标 `"conformance_level": "L2"`，也不代表 `creo_execute_ir` 能直接吃完整 `.ir.json`。
+2. 正确顺序：先看 `manifest.json` 的 `creo_ir_direct_supported`/`recommended_route`；未给出时用 `creo_execute_ir(ir_file=..., dry_run=true)` 离线预演（`native_called=false`，零 Creo 调用）。
+3. 若 `dry_run` 撞 `CROSSCAD_GAP_REJECTED`：
+   - **区分两类 GAP**：① **数据/格式缺陷**（改错字段、坏引用、非法 NURBS 长度、闭合轮廓不自交失败等）→ 核对并修正真实数据错误、如实反馈上游；② **C1 子集/能力边界 GAP**（L1 合法但 C1 子集未覆盖）→ **严禁改动轮廓、坐标、曲线拟合或拓扑去硬凑 C1 子集**。
+   - 紧凑回执（`response_detail="compact"` 默认）默认保留 ≤8 条 GAP 的完整 `message` 与 `node_id`（超限时先精简超长 `hint` 而不是删掉整条 GAP message），并在 `compatibility[]` 的 gap 项中带 `message`（修 BUG-385 前旧版曾因 compatibility 大 hint 挤占字节预算把 4 条 GAP 截成 2 条且 compatibility 缺 message）。若 `ir_file` 同目录有 `*.stages.json` 或上层/同层有 `crosscad-package/1` 的 `manifest.json`，回执还会直接给出 `native_stages_file` / `manifest_recommended_route` / `package_route_hint`。
+4. 有 `<key>.stages.json` 时，**优先按原生阶段配方重建**（不经 C1 降级，几何与已验证配方一致）：
+   - `stages.json` 顶层是 `mechdog-native-stages/1` 字典（`{"schema": ..., "stages": [{"stage_id": ..., "operations": [...]}, ...]}`），**不是** `plan_file` 能直接吃的裸数组（`plan_file` 遇 dict 报 `PLAN_FILE_NOT_ARRAY`）。
+   - **推荐直接内联传 `operations`**：依次取每个 stage 的 `stage["operations"]` 列表，严格串行调用 `creo_execute_plan(operations=stage["operations"], model_name="<key>"（首段）/ model_id="<前段 model_id>" + expected_revision=<最新 revision>（后续段）, verify_mode="final_reload")`；未完成的 job 用 `creo_get_job(detail="poll", wait_seconds=60)` 轮询到终态再交下一段（Toolkit 单通道严禁并发提交）。
+   - 若必须用 `plan_file`：把每个 stage 的 `stage["operations"]` 提取成纯 `[...]` 数组写到**包外临时目录**，再传 `plan_file`；**绝不修改原始交换包内的任何文件**。
+
+### B. `thicken.thickness` 单侧/总壁厚公式与 `README_REBUILD.md` 警示
+- **IR 层**：`thicken.thickness` 单位是米，语义取决于 `side`：
+  - `side="both"`（对称加厚）：`thickness` 是**单侧厚度 T**（从中面两侧各伸出 T），**总壁厚 = `2 × T`**。C1 编译器自动换算为原生 `side="symmetric"`、`thickness = m_to_mm(T) * 2.0`。
+  - `side="side1"` / `side="side2"`（单侧加厚）：`thickness` 即单侧厚度 T，C1 编译为原生 `positive` / `negative`、`thickness = m_to_mm(T)`。
+- **原生 `creo_execute_plan` 层**：`thicken.thickness` 单位是 mm，`side="symmetric"` 时是**总壁厚**（两侧合计），`side="positive"` / `"negative"` 时是单侧壁厚。
+- **换算公式（以此为准，不要靠猜文档措辞）**：
+  ```text
+  native_thicken_mm = ir_thickness_m * 1000.0 * (2.0 if side == "both" else 1.0)
+  ```
+  例：镜片 IR `thickness=0.001`（1.0 mm）`side="both"`：IR 单侧 1.0 mm、总壁厚 2.0 mm，原生 `thicken` 应传 `thickness=2.0, side="symmetric"`。
+- **`README_REBUILD.md` 误导警示**：若说明文档统一写“`thicken` 的 `thickness` 为总壁厚”，但示例数字直接抄了 IR 单侧值 `0.001`（m）或换算成 `1.0` mm，则这里的 `1.0` 实际是 IR 单侧值而非原生总壁厚（镜框 IR `0.0022` → 原生 `4.4` mm 而文字可能写 `2.2` 或 `4.4`）。遇到文字与数值冲突时，**一律以 `parts/<key>.stages.json` 里原生 `thicken` 的实际 `thickness` 数值（mm）或上方公式为准**。（`README_REBUILD.md` 模板本体由上游 SW 导出包生成器产生，上游模板修正已记入台账跟踪。）
+
 ## 2. Profile 核心几何与单位规则（背熟这几条少踩坑）
 
 - **单位**：图内长度一律**米（m）**，编译到 Creo 边界统一 ×1000 转毫米；角度除 `circular_pattern.angle_deg` 为**度 `(0,360]`** 外，其余（`revolve.angle`、`extrude.draft_angle`、`chamfer.angle`、`mate` angle `value`、`move_copy_body.rotate` 等）一律为**弧度（rad）**。
@@ -50,14 +81,14 @@
 - **双侧拉伸导出与 `both_sides` 别名（`BUG-364`）**：0.115.0 起 `export_ir_source` 完整导出双侧 `through_all_both`、非对称双侧盲深 `depth2` 及单侧 `through_all` 的 `reversed`；C1 同时支持 `end="through_all"` + `both_sides=true` 等价映射为对称贯穿切。
 - **圆角 `propagate_tangent` 与多边合批（`BUG-365`）**：0.115.0 起 `export_ir_source` 根据真实 `instr_types`（`101` 单边 vs `102`/`114` 切向链）导出 `propagate_tangent`，并将同一 `PRO_FEAT_ROUND` 内同半径同传播模式的 set 合批为单个 `fillet` 节点；C1 对 `propagate_tangent=false` 显式下传 `propagate="single"`。若使用旧版导出包（大量拆散单边且硬编码 `propagate_tangent=true`），可按同半径合并为 `round(reference_mode="single_feature", propagate="single")`（大幅提速并规避 G1 圆角转角吞边）。
 - **装配变换（D5）**：`component.transform` 为 13 元组 `[r00..r22, tx, ty, tz, scale]`（`rotation_order` 默认 `row_major`，`P_parent = R·P_local + T`，平移米制，`scale>0` 常规为 1）。**高危提醒**：部分 SW 导出脚本（如 `gen_asm.py`）会把前 9 项按**列主序**展开（`R[i][j]=t[3*j+i]`），务必先查 `graph._reverse_notes.transform_convention` 并用 1 个非对称件锚点验算 `row` vs `column`！直接使用 `compile_assembly_fixed` 或 `plan-assembly`（会展开为无歧义 3×3 `rotation_matrix` + `rotation_convention="column"`）；若手工传 `transform_13`，记住 `transform_13[0:9]` 按行主序读取，列主序 13 元组须传 `rotation_convention="row"` 或转置后传 `rotation_matrix`。`R` 正交误差 `<=1e-5` 且 `det(R)≈+1`（`1e-5`）；遇到 `det≈-1`（`CHIRAL_MIRROR_TRANSFORM`）必须新建镜像零件 `.prt`，严禁改符号凑 `+1`。
-- **图元细节**：`rectangle` 为中心+宽高（`cx,cy,width,height`）；`circle` 用 `diameter`（米）；圆弧首选 `arc_3point`（`x1,y1,xm,ym,x2,y2`），`arc` 的 `dir` 只能 `1`(CCW)/`-1`(CW)；`slot`/`slot_arc` 无原生槽口原语时展开为 2 线+2 半圆弧（微缝焊接上限 `0.01 mm = 1e-5 m`）；样条优先 NURBS 三元组 `control_points + knots + degree`，周期闭合样条 v1 为 GAP/近似。
+- **图元细节**：`rectangle` 为中心+宽高（`cx,cy,width,height`）；`circle` 用 `diameter`（米）；圆弧首选 `arc_3point`（`x1,y1,xm,ym,x2,y2`），`arc` 的 `dir` 只能 `1`(CCW)/`-1`(CW)；`slot`/`slot_arc` 无原生槽口原语时展开为 2 线+2 半圆弧（微缝焊接上限 `0.01 mm = 1e-5 m`）；样条优先 NURBS 三元组 `control_points + knots + degree`（`BUG-380` 起只要给出 `control_points`+`knots` 即使省略 `degree`/`order` 也会按 `len(knots)-n_ctrl-1` 推断并优先走精确 NURBS，发出 `NURBS_KNOTS_PREFERRED_OVER_POINTS` 告警，绝不因同时带 `points[]`（扁平偶数长度列表）而静默忽略 `knots` 改走 `points` 插值；长度不满足 `len(knots)=n_ctrl+degree+1` 报 `GAP_INVALID_NURBS_KNOTS`。L1 前提不变：省略 `degree`/`order` 时必须同时给 `points` 才过 L1，仅给 `control_points`+`knots` 时须显式补 `degree`/`order`）；周期闭合样条用显式 `periodic:true`（`FEAT-240`）。
 
 ## 3. GAP 修复闭环（≤3 轮，写新修订文件）
 
 1. **先离线预检，不碰 Creo**：在干净输出目录跑 `python -m creo_mechdog.crosscad compile <graph.json> --out <plan.json> --report <gaps.json>`。退出码 `0` 表示已生成 plan 数组且 `native_called=false`；退出码 `1` 只写 report、不写 plan。
 2. **按诊断逐类修图，不猜参数**：
    - `CROSSCAD_GAP_REJECTED`：看 `gaps[].node_id` / `reason_code` / `hint` 与 `compatibility[]` 哪个节点非 `compiled`。
-   - 非 C1 自动编译节点（见 §5 的 23 节点清单）或满足不了 C1 前置条件的 `loft`/`sweep` 选项：不要把希望寄托在重交同一份图——改用 `creo_execute_plan` 原生 op（如 `sweep`/`loft`/`draft`）或桥接分阶段管线（如装配配合管线）。
+   - 非 C1 自动编译节点（见 §5）或满足不了 C1 前置条件的子模式（`CROSSCAD_GAP_REJECTED` 中的 **C1 子集/能力边界 GAP**，区别于字段/引用/几何格式写错的**数据缺陷 GAP**）：**严禁篡改轮廓、坐标、曲线拟合或拓扑去凑 C1 子集**。若来自 `crosscad-package/1` 包且带 `parts/<key>.stages.json`（或回执带 `native_stages_file` / `package_route_hint`），**优先按 §1.5-A 逐段串行执行 `.stages.json` 中的原生 `operations` 配方**；若只有裸 `.ir.json` 则改用 `creo_execute_plan` 原生 op（如 `sweep`/`loft`/`surface_trim`/`draft`）按节点语义重建。
    - `FAKE_ZERO_ANCHOR` / `ANCHOR_UNRESOLVED`：回到源端重新采样非原点锚点；仍失败则由 AI 用 `creo_inspect_model` / SW 分析接口测出真实面轴/法向后写入显式 `near`/`dir`，绝不把原点硬填成假坐标。
    - `CHIRAL_MIRROR_TRANSFORM`：先生成镜像零件 `.prt` 再装配，不改矩阵符号。
    - `anchor_degraded` / 近似节点：若 `approximated: true` 或存在 `omitted_features`，几何验收结论最高只能封顶 `approximated_geometry`（走 `APPROX_TOLERANCES` 档），不得宣称严格拓扑等价。
@@ -80,7 +111,7 @@ Profile 1.2.0 的 38 项词表（兼容 Profile 1.1.0 的 36 项与 1.0.0 的 32
 `FEAT-232` 3 项：`sketch_3d`, `surface_loft`, `trim_surface`；
 `FEAT-233` 4 项：`surface_revolve`, `surface_sweep`, `surface_offset`, `surface_fill`（另扩展 `trim_surface` 直线草图修剪路径）；
 `0.109.0` 2 项：`helix`（含 `sweep(path=helix)`→`helical_sweep`）, `curve_pattern`（→`curve_array_extrude`）。
-`FEAT-261` 1 项（自 `0.126.0` 起交付）：`mirror_body`（受约束降级：源 `extrude`/`revolve`/`sweep` 可加实体特征回放镜像且 `merge_solids` 与源 `new_body`/`merge_result:false` 一致时映射 `mirror(kind='feature')`；或 `merge_solids=true` 且目标经静态账本证明为当前唯一活动实体时映射整件 `mirror(kind='part')` 合并镜像；其余如 `thicken`/`combine` 体 `merge_solids=false`、多实体歧义或镜像面/特征冲突保持 Fail-Closed GAP 并附原生 `quilt` 镜像或分阶段 hint）。
+`FEAT-261` 1 项（自 `0.126.0` 起交付）：`mirror_body`（受约束降级：① 源 `extrude`/`revolve`/`sweep` 可加实体特征回放镜像且 `merge_solids` 与源 `new_body`/`merge_result:false` 一致时映射 `mirror(kind='feature')`；② `merge_solids=true` 且目标经静态实体追踪（含 `combine`/`boolean_bodies` 消耗 `tool_bodies` 保留目标体、cut 标签别名解析到所属体）证明为当前唯一活动实体时映射整件 `mirror(kind='part')` 合并镜像；③ `BUG-381` 起 `thicken` 体 `merge_solids=false` 且源 `thicken` 为独立对称加厚（`side='both'`、`merge_result=false`）时自动生成“镜像上游源曲面的轨迹/边界草图与截面并用原生 `sweep(mode='surface')`/`surface_fill` 重放镜像片（不依赖 ProMirror 面组镜像：实机验证 `kind='quilt_feature'` 在 Creo 10 走 `PRO_FEAT_SRF_MDL` 报 `ProError -1`，同计划 `kind='feature'` 会被 Python 实体回放适配拦截）+ 镜像裁剪草图/`keep_near_point` + `surface_trim` 重裁 + 对称 `thicken(new_body=True)`”确定性回放，不再建议 `kept_quilt_id` 镜像 `surface_trim` 标签；其余如单边 `thicken` 镜像、源体非独立、多体非加厚选择性镜像保持 Fail-Closed GAP 并附原生上游特征镜像+重裁或分阶段 hint）。
 
 **0.113.0 增强（`FEAT-244`、`FEAT-245`、`BUG-358`）**：
 - `fillet(mode="full_round")`：当 `face_sets` 为 3 组单面且均有 `near` 坐标时，自动映射 `[side1, center, side2]` → Creo `[side1, side2, center]` 满圆角；
@@ -104,8 +135,8 @@ Profile 1.2.0 的 38 项词表（兼容 Profile 1.1.0 的 36 项与 1.0.0 的 32
 - `0.120.1`：`compact`/`summary`/`poll` 离线拒收输出 `error_summary`/`gap_summary`/`truncated_*_count` 与 `suspected_skeleton_ir=true` 骨架识别提示（< 8 KB）。
 
 - **FEAT-231 钣金子集**：`sheet_metal`（XY 矩形首壁）、`sketched_bend`（顶面 +Y 贯穿线）与 `edge_flange`（单边总高）。首壁后最多一次 90° 成形。优先用 `creo_execute_ir` 新建，折弯自动分阶段保存重载。多段、释放和定制截面离线拒绝，展开长度须独立校核。
-- **FEAT-232 补位子集**：`sketch_3d`（单条空间直线）、`surface_loft`（两个仅沿 Z 平移的相同 XY 直线截面）、`trim_surface` 基准面路径（紧邻矩形 `surface_planar`、单个正偏距 `right`/`top` 基准面、显式 `keep=true` 与单个保留点，须位于图末尾）。高级选项返回离线 GAP。
-- **FEAT-233 扩词子集**：新增四项（`surface_revolve`/`surface_sweep`/`surface_offset`/`surface_fill`）须使用 `crosscad-ir/1.1` 或显式 `profile_version="1.1.0"`（旧输入默认 `1.0.0`）。其中 `surface_sweep` 自 `FEAT-260`（`0.126.0`）起除原「原点 XY 圆 + 沿 +Z 单直线（起点 `[0,0,0]`）」外，新增支持**开放 `line`/`arc` 单链截面**（1–32 段不闭合、不分支、首尾间隙 ≤0.01 mm）沿**任意正交平面内开放 `line`/`arc` 路径单链**扫掠：要求截面草图平面垂直于路径起点切向（`u_axis`/`v_axis` 与切向点积绝对值 ≤1e-3），编译器把截面 2D 坐标精确平移到「路径逻辑起点 + 截面草图 `xdir`/`ydir` 局部系」，输出原生 `sweep(mode="surface")` 并传 `profile_frame` 与 `trajectory_start="start"`，发出 `INLINE_OPEN_CHAIN_SWEEP_SECTION` 告警（截面内嵌、脱离草图关联）。`trim_surface` C1 子集限 `surface_planar`/`surface_fill`（及 XY 矩形级联 `trim_surface`）与直线/基准面工具；目标是 `surface_sweep`/`surface_loft` 等自由曲面时保持离线 GAP，请走原生 `surface_trim`（支持 `kind='sketch'` 工具自动帘面展开或 `kind='quilt_feature'` 工具面组 + `keep_near_point`）。C4 默认沿用旧版，未验证跨端往返。
+- **FEAT-232 补位子集**：`sketch_3d`（单条空间直线）、`surface_loft`（两个仅沿 Z 平移的相同 XY 直线截面）。`trim_surface` 现已扩展为草图裁剪全谱系（见下行 FEAT-233 / BUG-380 说明），不限于图末尾。
+- **FEAT-233 扩词子集**：新增四项（`surface_revolve`/`surface_sweep`/`surface_offset`/`surface_fill`）须使用 `crosscad-ir/1.1` 或显式 `profile_version="1.1.0"`（旧输入默认 `1.0.0`）。其中 `surface_sweep` 自 `FEAT-260`（`0.126.0`）起除原「原点 XY 圆 + 沿 +Z 单直线（起点 `[0,0,0]`）」外，新增支持**开放 `line`/`arc` 单链截面**（1–32 段不闭合、不分支、首尾间隙 ≤0.01 mm）沿**任意正交平面内开放 `line`/`arc` 路径单链**扫掠：要求截面草图平面垂直于路径起点切向（`u_axis`/`v_axis` 与切向点积绝对值 ≤1e-3），编译器把截面 2D 坐标精确平移到「路径逻辑起点 + 截面草图 `xdir`/`ydir` 局部系」，输出原生 `sweep(mode="surface")` 并传 `profile_frame` 与 `trajectory_start="start"`，发出 `INLINE_OPEN_CHAIN_SWEEP_SECTION` 告警（截面内嵌、脱离草图关联）。**`trim_surface` C1 子集（`BUG-380` 起）**：`surface_bodies` 已进白名单，可显式指定唯一目标曲面片 id（否则自动从**未被加厚/合并消耗、未被后续裁剪原位替代**的前序曲面片中取唯一候选；候选 >1 时 GAP 报一一对应的 `source_ids` 与 `types`，补 `surface_bodies=["<片id>"]` 即可）。`trim_tool` 为二维草图 id 时，XY 平面片竖直直线工具仍走基准面捷径（`TRIM_TOOL_AS_DATUM`），其余自由曲面片（`surface_sweep`/`surface_revolve`/`surface_extrude`/`surface_fill`/`surface_offset`/`surface_loft`/`knit_surface`/级联 `trim_surface`）与非竖直/闭合样条草图自动走原生 `surface_trim` + FEAT-241 草图帘面展开（`TRIM_TOOL_AS_SKETCH_CURTAIN`），保留 `pick_points[0]` 作为 `keep_near_point`。仅 `mutual=true`、`sew_surface=true`、`keep_or_remove="remove"`、多个 `pick_points` 或无真实图元的工具草图仍 fail-closed GAP。C4 默认沿用旧版，未验证跨端往返。
 
 `0.126.0` 起 `mirror_body` 已纳入受限 C1，剩余 **1** 个非 C1 零件词表节点 `hem`（`tier=GAP-v1`，另有 `GAP_UNSUPPORTED_NODE_V1`；可用 `sheetmetal_closed_hem` 配方或原生钣金命令绕行）通过 Profile 校验后仍会在 C1 编译阶段报 `CROSSCAD_GAP_REJECTED`；装配词表 2 项（`component`, `mate`）走 §6 装配管线。
 - **`loft` C1 前置条件**：`profiles` 恰好为 **2 个**互异、严格更早的 `sketch` 节点 id（`LoftOp` 原生上限虽为 20，但 C1 在 P5-B1 仅开放 2 截面）；两截面轮廓代表中心横向偏心 ≤0.05 mm（**同轴**）；各剖面草图平面平行且沿首剖面法向严格单调（偏移差绝对值 >0.0001 mm）；`interpolation` 省略或为 `straight`；`operation` 仅 `boss`（默认）且合并默认实体（`new_body=false`、`merge_result` 非 false）；不支持 `guide_curves`、闭合放样、`thin`、`start/end_tangency` 非 none/default、切向反转或 `interpolation='smooth'`（`start/end_tangent_length` 在 tangency=none 时的 SW 默认值不单独拒绝）。**为何限制同轴 2 截面**：SW v0.17.4 `loft` 工具（`InsertProtrusionBlend2`）无 ruled/直纹参数并忽略 `interpolation`，固定生成非直纹 B 样条放样——SW 2026 ↔ Creo 10 实测 3 截面平行圆体积差 3.93%、5 mm 偏心 2 截面圆体积差 9.66%，而 Creo `straight` 严格等于直纹几何；因此多截面、`smooth` 与偏心截面一律 `GAP_EXT_PRECONDITION_FAILED` 失败关闭。
@@ -138,7 +169,7 @@ Profile 1.2.0 的 38 项词表（兼容 Profile 1.1.0 的 36 项与 1.0.0 的 32
 - **D6 `thicken(side="both")` 厚度**：源端 `both` 是两侧各 `T`（总厚 `2T`）；Creo 原生 `thicken` 的 `side="symmetric"` 参数是**总壁厚**，因此 C1 编译自动把 `both` 的原生 `thickness` 置为 `2T`（mm）；`side1`/`side2` 仍传 `T` 对应 `positive`/`negative`。
 - **D7 `move_copy_body` 欧拉角对应**：IR `rotate=[rx,ry,rz]`（rad）对应 Creo `geometry_transform.rotation=[degrees(rx),degrees(ry),degrees(rz)]`（deg），Creo 绕固定 `coordinate_system` 轴按 `XROT→YROT→ZROT` 顺序执行（列向量矩阵 `R = Rz·Ry·Rx`），且 `rotation` 分量须在 `(-180,180]` 度内。因 SW 还有 `rot_origin` 支点及 `copy=false` 时先平移后旋转的两步行为，自 `FEAT-237`（0.105.0）起放开单轴旋转（欧拉顺序无关，pivot 折算进平移 `t+(o-Ro)`），多轴同时非零 `rotate` 仍离线报 `GAP_EXT_PRECONDITION_FAILED`（fail-closed）。
 - **FEAT-233** 新增四项须使用 `crosscad-ir/1.1` 或显式 `profile_version="1.1.0"`。旧输入默认 1.0.0。只接收直线整周旋转、圆沿直线扫描、单矩形平面填充和沿法向偏移。已有 `trim_surface` 限直线分割矩形并保留指定点一侧。偏移重建独立面，扫描截面与裁剪工具部分参数冻结，须查看警告。C4 默认沿用旧版，未验证跨端往返。
-- **C1 多体 `merge_result:false` 与原生重建引用**：`0.108.0`（`BUG-348`）已在 C1 编译器自动将 `extrude`/`revolve`/`thicken` 的 `merge_result:false` 映射为 `new_body:true` 并增加 `CROSSCAD_BODY_LABEL_NOT_INDEPENDENT` 静态告警。在 `<=0.107.0` 或切到原生 `creo_execute_plan` 手工重建多体时，仍须给每个独立体显式写 `new_body:true`（`0.106.0` `BUG-341` 已修），并用 `creo_inspect_model(section="bodies")` 核实 body `id`/`label` 后再供 `boolean_bodies` 引用（如 `{"kind":"body","label":"temple_slab"}`）。
+- **C1 多体 `merge_result:false` 与原生重建引用**：`0.108.0`（`BUG-348`）已在 C1 编译器自动将 `extrude`/`revolve`/`thicken` 的 `merge_result:false` 映射为 `new_body:true`。`CROSSCAD_BODY_LABEL_NOT_INDEPENDENT` 静态告警仅在 `boolean_bodies`/`combine` 引用了**不能解析到独立存活实体**的标签时触发；`operation="cut"`（原生 `mode="cut"`）在已有实体上原位切除产生的特征标签属于该体的继承体引用（`ProSolidBodyFeaturesGet` 可解析到所属活动体），引用它**不会误报** `CROSSCAD_BODY_LABEL_NOT_INDEPENDENT`（BUG-385 修复；旧版误报并错误建议给 cut 节点设 `merge_result=false` 已消除）。在 `<=0.107.0` 或切到原生 `creo_execute_plan` 手工重建多体时，仍须给每个独立体显式写 `new_body:true`（`0.106.0` `BUG-341` 已修），并用 `creo_inspect_model(section="bodies")` 核实 body `id`/`label` 后再供 `boolean_bodies` 引用（如 `{"kind":"body","label":"temple_slab"}`）。
 - **SW 首尾点重合的普通 `spline` 会被按 C0 夹紧样条插值（0.107.0 实测偏差来源）**：源 JSON `sketch` 的 `spline` 若只是首末点坐标相同（未标 `periodic`），crosscad 会编成“首末控制点重合”的普通夹紧 `b_spline`（起点带 C0 尖角；`0.108.0` `BUG-348` 起发出 `SPLINE_CLOSED_POINTS_CLAMPED` 提示），不等于 SolidWorks 的光滑周期闭合圈。例如 `sk_lens_cut`（8 点首尾重合）被编成 8 控制点夹紧曲线，截面积 `1568.90 mm²`，相对 SW 基线导致镜片体积小 `1.08%/1.11%`、镜框体积大 `1.39%`、`Ixx/Izz` 差 `-1.47%/+1.63%`（超 1% 门槛）。若几何意图是光滑闭合圈且允许调整曲线表达，改用显式 `periodic:true`（`FEAT-240` / `BUG-348`）或重新采样周期拟合点集；若要求严格 100% 复用源曲线，则如实披露该截面差。
 
 ## 6. 装配：先 fixed 后配合，分阶段验收
@@ -243,7 +274,7 @@ C1 列说明：「Core」= C1 自动编译直通；「词表内非 Core」= Prof
 | `draft` | `extrude.draft_angle`（拉伸拔模）或独立 plan op `{"op":"draft", ...}` | 词表外：拔模斜角并入 `extrude`（弧度，C1 按拔模字段处理）；独立拔模用 plan |
 | `rib` | `rib`（紧邻 `sketch`） | Core |
 | `mirror` | `mirror` | Core（`plane.datum` 或 `plane.face` 锚点，`features`） |
-| `mirror_body` | `mirror_body`（无 legacy 同名节点） | C1 受限直通（`FEAT-261`，自 `0.126.0` 起交付）：单 `bodies[0]` 实体 + `plane.datum`（front/top/right）；可回放源 `extrude`/`revolve`/`sweep` 特征且 `merge_solids` 匹配源 `new_body` 时回放镜像，或 `merge_solids=true` 且唯一活动实体时整件合并镜像；`thicken`/`combine` 体 `merge_solids=false` 等仍 Fail-Closed 并给 `quilt` 镜像 hint |
+| `mirror_body` | `mirror_body`（无 legacy 同名节点） | C1 受限直通（`FEAT-261` + `BUG-381` 扩展）：源 `extrude`/`revolve`/`sweep` 特征回放镜像（`merge_solids` 匹配）、经静态追踪证明唯一存活实体时的 `merge_solids=true` 整件合并镜像（支持 `combine` 产物及 cut 标签），以及独立对称 `thicken`（`merge_result=false`, `side='both'`）`merge_solids=false` 的上游源曲面镜像+镜像草图重裁+对称加厚确定性回放；其余 Fail-Closed 并给原生上游特征镜像+重裁 hint |
 | `linear_pattern` | `linear_pattern` | Core（`direction` 限 `x`/`y`/`z`，`spacing` 米，`count>=2`） |
 | `axis_pattern` | `circular_pattern` | Core（`axis.datums` 两个互异基准名，`angle_deg` **度数**，`count>=2`） |
 | `datum_plane` | `sketch.frame` 解析平面 / `ref.datum`（`front`/`top`/`right`）或平面锚点 | 拆写：36 词表无独立基准面节点，直接写入 `frame.origin/xdir/ydir` |
@@ -283,7 +314,7 @@ C1 列说明：「Core」= C1 自动编译直通；「词表内非 Core」= Prof
 
 ## 10. 契约与规范索引
 
-- **外部自由曲面 IR 混合桥接法（0.108.0 实战）**：若源 IR 含自由曲面目标 `trim_surface`、超前置条件的 `mirror_body`（如 `thicken` 体 `merge_solids=false`）等超出当前 C1 范围的节点（多段开放线弧路径 `surface_sweep` 自 `FEAT-260` 起已可直接编译，且裁剪后镜像一个直接途经是原生 `mirror(references=[{'kind':'quilt','id':<kept_quilt_id>}]` 按裁剪面组 `quilt_id` 镜像），先只抽出源 `sketch` 节点走一次 `creo_execute_ir`（或离线 `compile_sw_graph`，`native_called` 仅建草图探针件），从该 job 的 `request.json` / `operations_input` 提取服务端已插值好的原生 `b_spline` 控制点与 knots（避免手工重抄误差），再按依赖用原生 `creo_execute_plan`（`verify_mode="final_reload"`）分阶段重建曲面、帘面裁剪、加厚（`new_body=true`）、`boolean_bodies` 与镜像坐标重建；裁剪面组镜像请分两步：先拿 `surface_trim` 回执的 `kept_quilt_id`/`result_quilt_id`，再用 `mirror(references=[{'kind':'quilt','id':<kept_quilt_id>}]` 镜像（同计划直接传 `quilt_feature`/`feature` 指向 `surface_trim` 标签会被 `BUG-374` 预检拒绝，因为 trim 原位重裁不拥有独立 `PRO_QUILT`）。不要在同一整图 IR 上反复重试。（0.107.0 太阳镜实测证据：草图编译 job `46a91e097743477fa73c5f24a8ab681d`，三阶段 job `a62d951a75a646ca838312f022e56e92` / `f0af6501b9be4b829882c9bbdf15f162` / `f8f617bdf6044cdd922408ce6d44fbb9`，成品 `bodies=3`、保存重载全通过。）
+- **自由曲面与镜像桥接路线（0.127.0 分支 BUG-380/381 起大部分已内建进 C1）**：`trim_surface`（含 `surface_sweep` 自由曲面片 + 闭合 B 样条草图工具）与独立对称 `thicken` 体的 `mirror_body(merge_solids=false)` 自 BUG-380/381 起可直接在 C1 离线编译通过。若节点仍因超子集（如单边 `side1`/`side2` `thicken` 镜像、源体非独立、多体选择性非特征体镜像）撞 C1 GAP，优先按包内 `.stages.json` 或原生 `creo_execute_plan` 分阶段执行（`verify_mode="final_reload"`）：**镜像裁剪后的曲面片首选“镜像上游未裁剪源曲面特征”** `mirror(references=[{'kind':'feature','label':'<上游源曲面 label>'}], keep_original=True)`（同计划直接传 `quilt_feature`/`feature` 指向 `surface_trim` 标签会被 `BUG-374` 预检拒绝，因为 trim 原位重裁不拥有独立 `PRO_QUILT`），再用镜像面对称变换后的工具草图（或基准面/曲线工具）对新镜像片跑 `surface_trim(..., keep_near_point=[镜像后选留点])`，最后 `thicken(..., new_body=True)`；只有在源特征已无法简单一步对称重放时，才在后续独立作业按前序 `surface_trim` 回执的 `kept_quilt_id`/`result_quilt_id` 用 `mirror(references=[{'kind':'quilt','id':<kept_quilt_id>}])` 引用当前片。严禁传 `mirror(references=[{'kind':'body',...}])` 或 `scope`（schema 直接拒绝）。也不要在同一整图 IR 上反复重试超 3 轮。（历史 0.107.0 太阳镜分阶段实测证据：草图编译 job `46a91e097743477fa73c5f24a8ab681d`，三阶段 job `a62d951a75a646ca838312f022e56e92` / `f0af6501b9be4b829882c9bbdf15f162` / `f8f617bdf6044cdd922408ce6d44fbb9`，成品 `bodies=3`、保存重载全通过。）
 - 规范单一事实源：[MECHDOG_EXCHANGE_PROFILE.md](../../../../docs/interop/MECHDOG_EXCHANGE_PROFILE.md)
 - D8 配合真值表：[MATE_ALIGNMENT_CALIBRATION.md](../../../../docs/interop/MATE_ALIGNMENT_CALIBRATION.md)
 - 38 节点映射矩阵：`src/creo_mechdog/contracts/mapping_matrix.json`

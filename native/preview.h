@@ -11,6 +11,8 @@
 // save that did succeed (preview failure is not a modeling failure).
 #pragma once
 #include "geometry_diagnostics.h"
+#include "assembly_units.h"
+#include "solid_bounds.h"
 #include "third_party/json.hpp"
 #include <ProMdl.h>
 #include <ProFeature.h>
@@ -80,6 +82,10 @@ struct PreviewStepOutcome {
     bool has_viewport_model_bbox = false;
     double viewport_model_bbox_min[3] = {0.0, 0.0, 0.0};
     double viewport_model_bbox_max[3] = {0.0, 0.0, 0.0};
+    std::string viewport_bbox_basis;
+    std::string fit_scope = "solids";
+    int hidden_curve_feature_count = 0;
+    int hidden_curve_geomitem_count = 0;
     int refresh_code = 0;
     int repaint_code = 0;
     int raster_code = 0;
@@ -233,6 +239,8 @@ struct PreviewDatumDisplayGuard {
     PreviewStepOutcome &outcome;
     bool armed = false;
     std::vector<ProModelitem> hidden_axes;
+    std::vector<ProModelitem> hidden_curve_features;
+    std::vector<ProModelitem> hidden_curve_items;
 
     explicit PreviewDatumDisplayGuard(PreviewStepOutcome &target) : outcome(target) {
     }
@@ -254,9 +262,24 @@ struct PreviewDatumDisplayGuard {
         return PRO_TK_NO_ERROR;
     }
 
+    static ProError hide_curve_geomitem_cb(ProGeomitem *item, ProError status, ProAppData appdata) {
+        if (status || !item)
+            return PRO_TK_NO_ERROR;
+        auto *self = static_cast<PreviewDatumDisplayGuard *>(appdata);
+        ProModelitem mi{};
+        if (ProModelitemInit((ProMdl)item->owner, item->id, item->type, &mi) == PRO_TK_NO_ERROR) {
+            ProBoolean is_hidden = PRO_B_FALSE;
+            if (ProModelitemIsHidden(&mi, &is_hidden) == PRO_TK_NO_ERROR &&
+                is_hidden == PRO_B_FALSE && ProModelitemHide(&mi) == PRO_TK_NO_ERROR)
+                self->hidden_curve_items.push_back(mi);
+        }
+        return PRO_TK_NO_ERROR;
+    }
+
     static ProError hide_axis_feature_cb(ProFeature *feat, ProError status, ProAppData appdata) {
         if (status || !feat)
             return PRO_TK_NO_ERROR;
+        auto *self = static_cast<PreviewDatumDisplayGuard *>(appdata);
         ProFeattype ftype = PRO_FEAT_FIRST_FEAT;
         if (ProFeatureTypeGet(feat, &ftype) == PRO_TK_NO_ERROR && ftype == PRO_FEAT_COMPONENT) {
             ProMdl comp_mdl = nullptr;
@@ -270,10 +293,21 @@ struct PreviewDatumDisplayGuard {
             return PRO_TK_NO_ERROR;
         }
         ProFeatureGeomitemVisit(feat, PRO_AXIS, hide_axis_geomitem_cb, nullptr, appdata);
-        // BUG-350: also hide standalone sketch/datum curves during raster capture so
-        // leftover loft/sketch wireframes do not bleed into rendered JPEG previews.
+        // BUG-350 / BUG-386: hide standalone sketch/datum curve features as whole feature
+        // modelitems (section curves inside a sketch reject per-geomitem Hide with
+        // PRO_TK_INVALID_TYPE), plus hide any directly hideable PRO_CURVE items. Restore
+        // unhides exactly the items and features this guard hid.
         if (ftype == PRO_FEAT_CURVE) {
-            ProFeatureGeomitemVisit(feat, PRO_CURVE, hide_axis_geomitem_cb, nullptr, appdata);
+            ProFeatureGeomitemVisit(feat, PRO_CURVE, hide_curve_geomitem_cb, nullptr, appdata);
+            ProModelitem fmi{};
+            if (ProModelitemInit((ProMdl)feat->owner, feat->id, PRO_FEATURE, &fmi) ==
+                PRO_TK_NO_ERROR) {
+                ProBoolean already_hidden = PRO_B_FALSE;
+                if (ProModelitemIsHidden(&fmi, &already_hidden) == PRO_TK_NO_ERROR &&
+                    already_hidden == PRO_B_FALSE && ProModelitemHide(&fmi) == PRO_TK_NO_ERROR) {
+                    self->hidden_curve_features.push_back(fmi);
+                }
+            }
         }
         return PRO_TK_NO_ERROR;
     }
@@ -331,7 +365,9 @@ struct PreviewDatumDisplayGuard {
         // Layer-hide visible PRO_AXIS model items for the capture and unhide
         // exactly those items (and only those) after raster completes.
         ProSolidFeatVisit((ProSolid)model, hide_axis_feature_cb, nullptr, this);
-        if (!hidden_axes.empty())
+        outcome.hidden_curve_feature_count = static_cast<int>(hidden_curve_features.size());
+        outcome.hidden_curve_geomitem_count = static_cast<int>(hidden_curve_items.size());
+        if (!hidden_axes.empty() || !hidden_curve_features.empty() || !hidden_curve_items.empty())
             armed = true;
         outcome.datum_hide_status = hidden_count == 0             ? "failed"
                                     : hidden_count == known_count ? "hidden"
@@ -339,8 +375,15 @@ struct PreviewDatumDisplayGuard {
     }
 
     void restore() {
-        if (!armed && hidden_axes.empty())
+        if (!armed && hidden_axes.empty() && hidden_curve_features.empty() &&
+            hidden_curve_items.empty())
             return;
+        for (ProModelitem &mi : hidden_curve_items)
+            ProModelitemUnhide(&mi);
+        hidden_curve_items.clear();
+        for (ProModelitem &mi : hidden_curve_features)
+            ProModelitemUnhide(&mi);
+        hidden_curve_features.clear();
         for (ProModelitem &mi : hidden_axes)
             ProModelitemUnhide(&mi);
         hidden_axes.clear();
@@ -479,7 +522,8 @@ static bool repaint_bound_window(int window, PreviewStepOutcome &outcome, double
                                  ProMdl model = nullptr, bool has_target = false,
                                  const double target_mm[3] = nullptr,
                                  const double (*view_matrix)[4] = nullptr, bool tight_fit = false,
-                                 double raster_width = 10.0, double raster_height = 8.4375) {
+                                 double raster_width = 10.0, double raster_height = 8.4375,
+                                 bool solids_only_tight = true) {
     int code = ProWindowRefit(window);
     outcome.refit_code = code;
     preview_record(outcome, "refit", code);
@@ -500,12 +544,51 @@ static bool repaint_bound_window(int window, PreviewStepOutcome &outcome, double
         ProMatrix cur_vm = {};
         ProMatrix cur_pz = {};
         Pro3dPnt outline[2] = {};
-        const bool have_outline = ProSolidOutlineGet((ProSolid)model, outline) == PRO_TK_NO_ERROR;
+        bool have_outline = ProSolidOutlineGet((ProSolid)model, outline) == PRO_TK_NO_ERROR;
+        const double mm_per_unit = [&]() -> double {
+            MillimeterScale ms = length_scale_to_mm(model, inspect_length_units(model));
+            return (ms.known && ms.scale > 0.0) ? ms.scale : 1.0;
+        }();
+        outcome.viewport_bbox_basis = have_outline ? "solid_outline" : "none";
+        outcome.fit_scope = solids_only_tight ? "solids" : "all_geometry";
+        bool mm_bounds_from_tess = false;
+        double tess_mm_lo[3]{};
+        double tess_mm_hi[3]{};
+        // BUG-386: for tight fit with fit_scope='solids' (default), frame and report the tight
+        // bounding box of active non-construction solid bodies' faces only (excludes standalone
+        // construction quilts, trimming curtains and sketch wireframes). Falls back to
+        // ProSolidOutlineGet when the model has no solid body facets (pure surface / assembly).
+        if (tight_fit && solids_only_tight) {
+            ProMdlType mtype = PRO_MDL_UNUSED;
+            if (ProMdlTypeGet(model, &mtype) == PRO_TK_NO_ERROR && mtype == PRO_PART) {
+                ProMatrix to_mm = {};
+                to_mm[0][0] = mm_per_unit;
+                to_mm[1][1] = mm_per_unit;
+                to_mm[2][2] = mm_per_unit;
+                to_mm[3][3] = 1.0;
+                solid_bounds::Bounds sb;
+                if (solid_bounds::scan_part((ProSolid)model, to_mm, sb) == PRO_TK_NO_ERROR &&
+                    sb.faces > 0 && sb.facets > 0 && std::isfinite(sb.lo[0]) &&
+                    std::isfinite(sb.hi[0]) && sb.lo[0] < sb.hi[0]) {
+                    for (int a = 0; a < 3; ++a) {
+                        tess_mm_lo[a] = sb.lo[a];
+                        tess_mm_hi[a] = sb.hi[a];
+                        outline[0][a] = sb.lo[a] / mm_per_unit;
+                        outline[1][a] = sb.hi[a] / mm_per_unit;
+                    }
+                    have_outline = true;
+                    mm_bounds_from_tess = true;
+                    outcome.viewport_bbox_basis = "solid_tessellation";
+                }
+            }
+        }
         if (have_outline) {
             outcome.has_viewport_model_bbox = true;
             for (int a = 0; a < 3; ++a) {
-                outcome.viewport_model_bbox_min[a] = outline[0][a];
-                outcome.viewport_model_bbox_max[a] = outline[1][a];
+                outcome.viewport_model_bbox_min[a] =
+                    mm_bounds_from_tess ? tess_mm_lo[a] : outline[0][a] * mm_per_unit;
+                outcome.viewport_model_bbox_max[a] =
+                    mm_bounds_from_tess ? tess_mm_hi[a] : outline[1][a] * mm_per_unit;
             }
         }
         if (ProViewMatrixGet(model, nullptr, cur_vm) == PRO_TK_NO_ERROR &&
@@ -716,7 +799,8 @@ static void capture_preview_steps(ProMdl model, const std::wstring &file, bool a
                                   double width_inches, double height_inches, ProRasterType type,
                                   PreviewStepOutcome &outcome, ProMatrix view_matrix,
                                   double zoom = 1.0, bool has_target = false,
-                                  const double target_mm[3] = nullptr, bool tight_fit = false) {
+                                  const double target_mm[3] = nullptr, bool tight_fit = false,
+                                  bool solids_only_tight = true) {
     outcome.path = file;
     if (preview_has_no_geometry(model, outcome.empty_geometry_basis)) {
         outcome.skipped_no_geometry = true;
@@ -748,7 +832,7 @@ static void capture_preview_steps(ProMdl model, const std::wstring &file, bool a
 
     if (!repaint_bound_window(outcome.window, outcome, zoom, model, has_target, target_mm,
                               apply_view_matrix ? view_matrix : nullptr, tight_fit, width_inches,
-                              height_inches))
+                              height_inches, solids_only_tight))
         return;
 
     if (file.size() >= PRO_PATH_SIZE) {
@@ -834,10 +918,11 @@ static PreviewStepOutcome capture_preview(ProMdl model, const std::wstring &file
                                           ProMatrix view_matrix = preview_isometric_view,
                                           double zoom = 1.0, bool has_target = false,
                                           const double target_mm[3] = nullptr,
-                                          bool tight_fit = false) {
+                                          bool tight_fit = false, bool solids_only_tight = true) {
     PreviewStepOutcome outcome;
     capture_preview_steps(model, file, apply_view_matrix, width_inches, height_inches, type,
-                          outcome, view_matrix, zoom, has_target, target_mm, tight_fit);
+                          outcome, view_matrix, zoom, has_target, target_mm, tight_fit,
+                          solids_only_tight);
     return outcome;
 }
 
@@ -930,8 +1015,13 @@ static nlohmann::json preview_outcome_json(const PreviewStepOutcome &outcome) {
           // Session display options only: ProConfigoptSet changes the
           // session value and the guard restores it; the user's config.pro
           // is never written by a capture.
-          {"config_file_written", false}}}};
+          {"config_file_written", false},
+          {"hidden_curve_feature_count", outcome.hidden_curve_feature_count},
+          {"hidden_curve_geomitem_count", outcome.hidden_curve_geomitem_count}}}};
     if (outcome.has_viewport_model_bbox) {
+        result["viewport_model_bbox_basis"] =
+            outcome.viewport_bbox_basis.empty() ? "solid_outline" : outcome.viewport_bbox_basis;
+        result["fit_scope"] = outcome.fit_scope;
         result["viewport_model_bbox_mm"] = {
             {"min", nlohmann::json::array({outcome.viewport_model_bbox_min[0],
                                            outcome.viewport_model_bbox_min[1],

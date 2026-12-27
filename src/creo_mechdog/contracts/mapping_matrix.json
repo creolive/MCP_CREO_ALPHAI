@@ -685,7 +685,7 @@
       ],
       "gap_reason_code": "GAP_EXT_PRECONDITION_FAILED",
       "sw_phase2_op": "trim_surface",
-      "notes": "C1: XY rectangular surface_planar/surface_fill source (straight vertical tool line) or explicit surface_bodies datum right/top trim with cascaded XY trim_surface targets, one keep pick. Freeform targets (e.g. surface_sweep, surface_extrude) or non-unique prior sheets fail closed with GAP_EXT_PRECONDITION_FAILED (BUG-373 distinguishes non-unique count from unsupported source type and gives native surface_trim hint). Supports cascaded planar trim_surface -> knit_surface -> solidify/thicken (BUG-115 resolved in v0.122.0)."
+      "notes": "C1 (BUG-380): surface_bodies is in whitelist; target sheet resolved from explicit surface_bodies[0] or unique live unconsumed/unsuperseded sheet candidate (solid bodies and already-thickened sheets excluded; GAP types list aligns 1:1 with source_ids). XY vertical line on planar/fill keeps datum-plane shortcut (TRIM_TOOL_AS_DATUM); freeform sheets (surface_sweep/revolve/extrude/loft/offset/trim_surface) and non-vertical or closed spline sketch tools lower to native surface_trim via FEAT-241 sketch curtain (TRIM_TOOL_AS_SKETCH_CURTAIN) keeping keep_near_point. mutual/sew/remove/multi-pick remain GAP_EXT_PRECONDITION_FAILED. Supports cascaded trim_surface -> knit_surface/thicken."
     },
     {
       "index": 28,
@@ -707,11 +707,11 @@
       "preconditions": [
         "plane.datum in {front, top, right}",
         "bodies references exactly one strictly earlier solid-producing node id for C1",
-        "C1: source extrude/revolve/sweep replay with matching new_body/merge_solids semantics, or merge_solids=true when target is provably the sole active solid body"
+        "C1: source extrude/revolve/sweep replay with matching new_body/merge_solids semantics, or merge_solids=true when target is provably the sole active solid body (including combine survivors and cut aliases), or target thicken with merge_solids=false, source independent thicken (merge_result=false/new_body=true) and side='both'"
       ],
       "gap_reason_code": "GAP_UNSUPPORTED_SUBMODE",
       "sw_phase2_op": "mirror_body",
-      "notes": "FEAT-261 C1 constrained subset: replayable additive solid feature (feature mirror, inheriting new_body) or provably single-body whole-part merge; thicken/combine bodies with merge_solids=false and multi-body ambiguous cases fail closed with native quilt-mirror hints. Kind='body' is forbidden by ProMirror."
+      "notes": "FEAT-261 + BUG-381 C1 constrained subset: replayable additive solid feature (feature mirror), provably single-body whole-part merge (with combine/cut-alias body tracking), or deterministic symmetric thicken replay (replay mirrored upstream source sheet via mirrored sketch/surface ops, mirror trim sketch and keep_near_point, re-trim via surface_trim, symmetric thicken new_body=True). Never mirrors surface_trim labels or suggests kept_quilt_id mirror for trim labels; one-sided thicken and non-independent source thicken still fail closed. Kind='body' and scope are forbidden on native mirror."
     },
     {
       "index": 29,

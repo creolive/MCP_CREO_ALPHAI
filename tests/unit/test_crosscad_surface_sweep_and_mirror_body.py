@@ -289,8 +289,10 @@ class MirrorBodyC1Tests(unittest.TestCase):
         self.assertEqual(m["references"], [{"kind": "part"}])
         self.assertIn("CROSSCAD_MIRROR_BODY_WHOLE_PART_MERGE", [w["code"] for w in c.warnings])
 
-    def test_thicken_merge_solids_false_stays_fail_closed_with_quilt_hint(self):
-        gap = self._gap(
+    def test_thicken_merge_solids_false_lowers_to_deterministic_replay(self):
+        # BUG-381: symmetric independent thicken mirrored without merging lowers to
+        # upstream surface feature mirror + thicken(new_body=True), never quilt id of trim.
+        c = self._compile(
             [
                 _sk("s1"),
                 {"id": "sf", "type": "surface_planar", "sketch": "s1"},
@@ -311,8 +313,59 @@ class MirrorBodyC1Tests(unittest.TestCase):
                 },
             ]
         )
-        self.assertIn("quilt", gap["hint"])
-        self.assertIn("kept_quilt_id", gap["hint"])
+        self.assertNotIn("mirror", [op.get("op") for op in c.raw_operations])
+        fills = [op for op in c.raw_operations if op.get("op") == "surface_fill"]
+        self.assertEqual(len(fills), 2)
+        mir_fill = next(op for op in fills if op.get("label") != "sf")
+        mir_sk = next(
+            op
+            for op in c.raw_operations
+            if op.get("op") == "sketch" and op.get("label") == mir_fill["sketch"]
+        )
+        self.assertEqual(mir_sk["plane"]["origin"], [0.0, 0.0, 0.0])
+        mirrored_thicken = next(
+            op for op in c.raw_operations if op.get("op") == "thicken" and op.get("label") == "mb"
+        )
+        self.assertTrue(mirrored_thicken["new_body"])
+        self.assertEqual(mirrored_thicken["side"], "symmetric")
+        self.assertAlmostEqual(mirrored_thicken["thickness"], 4.0, places=6)
+        self.assertEqual(
+            mirrored_thicken["reference"], {"kind": "quilt_feature", "label": mir_fill["label"]}
+        )
+        self.assertIn("CROSSCAD_MIRROR_BODY_THICKEN_REPLAY", [w["code"] for w in c.warnings])
+        self.assertNotIn("kept_quilt_id", str(c.warnings))
+
+    def test_thicken_merge_solids_false_still_fail_closed_for_onesided_or_merged_source(self):
+        for extra_t1, expected_frag in (
+            ({"side": "side1", "merge_result": False}, "one-sided"),
+            ({"side": "both", "merge_result": True}, "independent body"),
+        ):
+            nodes = [
+                _sk("s1"),
+                {"id": "sf", "type": "surface_planar", "sketch": "s1"},
+                {"id": "t1", "type": "thicken", "surface": "sf", "thickness": 0.002, **extra_t1},
+                {
+                    "id": "mb",
+                    "type": "mirror_body",
+                    "plane": {"datum": "right"},
+                    "bodies": ["t1"],
+                    "merge_solids": False,
+                },
+            ]
+            with self.assertRaises(CrossCADCompilationError) as ctx:
+                compile_sw_graph(
+                    {
+                        "schema_version": "crosscad-ir/1.2",
+                        "extrude_direction_basis": "sketch_frame",
+                        "units": "meters",
+                        "nodes": nodes,
+                    }
+                )
+            self.assertFalse(ctx.exception.payload["native_called"])
+            gap = next(g for g in ctx.exception.gaps if g["node_id"] == "mb")
+            self.assertIn(expected_frag, gap["message"] + gap["hint"])
+            self.assertNotIn("never use whole-part mirror", gap["hint"])
+            self.assertNotIn("kept_quilt_id", gap["hint"])
 
     def test_two_independent_bodies_never_use_part_mirror_for_combine_target(self):
         gap = self._gap(

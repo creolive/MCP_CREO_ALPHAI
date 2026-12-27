@@ -277,6 +277,11 @@ J dispatch_export(const J &op, const std::string &kind) {
             const std::string fit = options.value("fit", "default");
             const double req_zoom = options.value("zoom", 1.0);
             const bool tight_fit = (fit == "tight" || fit == "bbox");
+            const std::string fit_scope = options.value("fit_scope", std::string("solids"));
+            if (fit_scope != "solids" && fit_scope != "all_geometry")
+                throw std::runtime_error(
+                    "jpeg_options.fit_scope must be 'solids' or 'all_geometry'");
+            const bool solids_only_tight = (fit_scope == "solids");
             bool has_target = false;
             double target_mm[3] = {0.0, 0.0, 0.0};
             if (options.contains("target_mm") && options["target_mm"].is_array() &&
@@ -312,13 +317,14 @@ J dispatch_export(const J &op, const std::string &kind) {
                           : view == "right"  ? right
                           : view == "left"   ? left
                                              : preview_isometric_view;
-            PreviewStepOutcome preview =
-                capture_preview(board, generic_job + L"\\output\\" + model_name + wide(extension),
-                                true, width / 100.0, height / 100.0, PRORASTERTYPE_JPEG, matrix,
-                                req_zoom, has_target, has_target ? target_mm : nullptr, tight_fit);
+            PreviewStepOutcome preview = capture_preview(
+                board, generic_job + L"\\output\\" + model_name + wide(extension), true,
+                width / 100.0, height / 100.0, PRORASTERTYPE_JPEG, matrix, req_zoom, has_target,
+                has_target ? target_mm : nullptr, tight_fit, solids_only_tight);
             J preview_json = preview_outcome_json(preview);
             preview_json["requested_view"] = use_custom ? "custom_matrix" : view;
             preview_json["requested_fit"] = fit;
+            preview_json["fit_scope"] = fit_scope;
             preview_json["requested_zoom"] = req_zoom;
             if (has_target)
                 preview_json["requested_target_mm"] = options["target_mm"];

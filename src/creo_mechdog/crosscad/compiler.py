@@ -43,6 +43,7 @@ from creo_mechdog.crosscad.surface_exchange import (
     SurfaceGap,
     _coplanar_sketch_3d,
     lower_surface,
+    resolve_trim_target_sheet_id,
 )
 from creo_mechdog.crosscad.units import (
     is_finite_number,
@@ -62,7 +63,7 @@ from creo_mechdog.ir_compiler import (
     _attach_node_ids,
     _validation_error_issues,
 )
-from creo_mechdog.schema import validate_operations
+from creo_mechdog.schema import normalized_entities, validate_operations
 from creo_mechdog.static_preflight import run_static_preflight
 from creo_mechdog.validation_errors import PreflightError
 
@@ -2145,13 +2146,17 @@ def _ir_node_is_solid_additive(n: dict[str, Any]) -> bool:
     return False
 
 
-def _prior_active_solid_bodies(prior_nodes: list[dict[str, Any]]) -> set[str] | None:
-    """Conservatively track active solid body labels before a node.
+def _prior_solid_body_aliases(
+    prior_nodes: list[dict[str, Any]],
+) -> dict[str, set[str]] | None:
+    """Track surviving solid bodies as canonical creator label -> resolving label aliases.
 
-    Returns None whenever a label or body-count fact cannot be proven statically
-    (e.g. combine main_body naming a non-body feature label, or prior mirror).
+    In Creo, body references resolve through any feature in that body's history
+    (ProSolidBodyFeaturesGet), so cut feature labels and combine/boolean_bodies labels
+    also identify the surviving target body. Returns None whenever a body-set or label
+    fact cannot be proven statically (fail closed).
     """
-    active: set[str] = set()
+    bodies: dict[str, set[str]] = {}
     non_solid_types = {
         "sketch",
         "sketch_3d",
@@ -2163,36 +2168,390 @@ def _prior_active_solid_bodies(prior_nodes: list[dict[str, Any]]) -> set[str] | 
         "hole",
         "trim_surface",
         "surface_cut",
+        "var_fillet",
     }
+
+    def _canon(label_ref: str) -> str | None:
+        hits = [k for k, aliases in bodies.items() if label_ref == k or label_ref in aliases]
+        return hits[0] if len(hits) == 1 else None
+
     for n in prior_nodes:
         if not isinstance(n, dict) or not isinstance(n.get("id"), str):
             continue
         ntype = n.get("type")
         nid = n["id"]
-        if ntype in non_solid_types or (isinstance(ntype, str) and ntype.startswith("surface_")):
+        if not isinstance(ntype, str):
+            return None
+        if ntype in non_solid_types or ntype.startswith("surface_"):
             continue
         if ntype in ("move_copy_body", "mirror", "mirror_body"):
             return None
         if _ir_node_is_solid_additive(n):
             new_body = n.get("merge_result") is False or n.get("new_body") is True
-            if not active:
-                active = {nid}
-            elif new_body:
-                active.add(nid)
+            if not bodies or new_body:
+                bodies[nid] = {nid}
+            elif len(bodies) == 1:
+                next(iter(bodies.values())).add(nid)
         elif n.get("mode") == "cut" or n.get("operation") == "cut":
-            if not active:
+            if not bodies:
                 return None
-        elif ntype == "combine":
-            main = n.get("main_body")
-            tools = n.get("tool_bodies")
-            if not isinstance(main, str) or not isinstance(tools, list):
+            if len(bodies) == 1:
+                next(iter(bodies.values())).add(nid)
+        elif ntype in ("combine", "boolean_bodies"):
+            keep_tools = n.get("keep_tools") is True
+            if ntype == "combine":
+                main_ref: Any = n.get("main_body")
+                tool_refs: Any = n.get("tool_bodies")
+            else:
+                targets = n.get("targets")
+                main_ref = (
+                    targets[0].get("label")
+                    if isinstance(targets, list)
+                    and len(targets) == 1
+                    and isinstance(targets[0], dict)
+                    else None
+                )
+                tool_refs = (
+                    [r.get("label") if isinstance(r, dict) else r for r in n["tools"]]
+                    if isinstance(n.get("tools"), list)
+                    else None
+                )
+            if (
+                not isinstance(main_ref, str)
+                or not isinstance(tool_refs, list)
+                or not tool_refs
+                or any(not isinstance(t, str) for t in tool_refs)
+            ):
                 return None
-            if main not in active or any(t not in active for t in tools if isinstance(t, str)):
+            main_c = _canon(main_ref)
+            tool_cs = [_canon(t) for t in tool_refs]
+            if main_c is None or any(tc is None or tc == main_c for tc in tool_cs):
                 return None
-            active = active - {t for t in tools if isinstance(t, str)}
+            kept_aliases = set(bodies[main_c]) | {nid, main_ref}
+            if not keep_tools:
+                for tc in {tc for tc in tool_cs if isinstance(tc, str)}:
+                    if tc != main_c:
+                        bodies.pop(tc, None)
+            bodies[main_c] = kept_aliases
         else:
             return None
-    return active
+    return bodies
+
+
+def _prior_active_solid_bodies(prior_nodes: list[dict[str, Any]]) -> set[str] | None:
+    """Conservatively track surviving canonical solid body labels before a node."""
+    aliases = _prior_solid_body_aliases(prior_nodes)
+    return set(aliases) if aliases is not None else None
+
+
+_MIRRORABLE_THICKEN_SOURCE_TYPES = frozenset(
+    {
+        "surface_planar",
+        "surface_fill",
+        "surface_sweep",
+    }
+)
+
+
+def _lower_mirror_thicken_replay(
+    node: dict[str, Any],
+    target_node: dict[str, Any],
+    plane_in: dict[str, Any],
+    prior_nodes: list[dict[str, Any]],
+    prior_ops: list[dict[str, Any]],
+    sketch_nodes: dict[str, dict[str, Any]],
+    used_labels: set[str],
+) -> tuple[list[dict[str, Any]], str]:
+    """Lower mirror_body(target=thicken, merge_solids=False) to deterministic replay ops.
+
+    Replays the mirrored upstream un-trimmed source sheet directly from its native
+    surface creation op (mirrored sketch(es) + sweep(mode='surface') or surface_fill),
+    then mirrors the trim sketch + keep point and re-trims via native surface_trim
+    (FEAT-241 curtain) when needed, and thickens symmetrically with new_body=True.
+    Never mirrors a surface_trim label or relies on PRO_FEAT_SRF_MDL quilt mirror
+    (which returns ProError -1 for quilt sheets on Creo 10).
+    """
+    import copy
+
+    from creo_mechdog.plan_mirror import _mirror_entity
+
+    node_id = node["id"]
+    if not (target_node.get("merge_result") is False or target_node.get("new_body") is True):
+        raise SurfaceGap(
+            "Source thicken is not an independent body (missing merge_result=false / new_body=true), "
+            "so mirroring only it into a separate body is not provably equivalent.",
+            "Set merge_result=false on the source thicken so it is an independent body, or "
+            "rebuild the mirrored side via a native creo_execute_plan stage.",
+        )
+    side = target_node.get("side", "both")
+    if side != "both":
+        raise SurfaceGap(
+            f"Source thicken side={side!r} is one-sided; mirrored sheet side thickness direction is "
+            "kernel-determined, so one-sided thickness direction is not guessed.",
+            "Use side='both' (symmetric) for thickens mirrored through C1, or run the mirror "
+            "in a native creo_execute_plan stage and verify thickness direction.",
+        )
+    thickness = target_node.get("thickness")
+    if not is_positive_number(thickness):
+        raise SurfaceGap(
+            "Source thicken thickness is invalid.", "Provide positive thickness in meters."
+        )
+
+    surf_ref = target_node.get("surface")
+    prior_by_id = {n.get("id"): n for n in prior_nodes if isinstance(n.get("id"), str)}
+    surf_node = prior_by_id.get(surf_ref) if isinstance(surf_ref, str) else None
+    if surf_node is None:
+        raise SurfaceGap(
+            f"Source thicken surface {surf_ref!r} was not found among earlier nodes.",
+            "Ensure thicken.surface references an earlier quilt-producing node.",
+        )
+
+    trim_node: dict[str, Any] | None = None
+    trim_sk: dict[str, Any] | None = None
+    trim_pick_mm: list[float] | None = None
+    if surf_node.get("type") == "trim_surface":
+        trim_node = surf_node
+        picks = trim_node.get("pick_points")
+        if (
+            trim_node.get("mutual", False) is not False
+            or trim_node.get("sew_surface", False) is not False
+            or trim_node.get("keep_or_remove", "keep") != "keep"
+            or trim_node.get("keep", True) is not True
+            or not isinstance(picks, list)
+            or len(picks) != 1
+            or not is_vec3(picks[0])
+        ):
+            raise SurfaceGap(
+                "Upstream trim_surface uses non-default region selection.",
+                "Only ordinary keep trim with one pick_points entry is replayed on the mirrored side.",
+            )
+        tool_id = trim_node.get("trim_tool")
+        sk = sketch_nodes.get(tool_id) if isinstance(tool_id, str) else None
+        trim_pos = next(
+            (i for i, n in enumerate(prior_nodes) if n.get("id") == trim_node.get("id")), None
+        )
+        tool_prior = (
+            any(
+                n.get("id") == tool_id and n.get("type") == "sketch" for n in prior_nodes[:trim_pos]
+            )
+            if trim_pos is not None
+            else False
+        )
+        if sk is None or sk.get("type") != "sketch" or not tool_prior:
+            raise SurfaceGap(
+                "Upstream trim_surface tool is not an earlier 2D sketch.",
+                "trim_tool must reference an earlier 2D sketch id for mirrored trim replay.",
+            )
+        trim_sk = sk
+        trim_pick_mm = pt3_m_to_mm(picks[0])
+        base_surf_id = resolve_trim_target_sheet_id(
+            trim_node, prior_nodes[:trim_pos] if trim_pos is not None else prior_nodes
+        )
+    else:
+        base_surf_id = str(surf_ref)
+
+    base_surf_node = prior_by_id.get(base_surf_id)
+    base_type = base_surf_node.get("type") if base_surf_node is not None else None
+    if base_type not in _MIRRORABLE_THICKEN_SOURCE_TYPES:
+        raise SurfaceGap(
+            f"Upstream surface {base_surf_id!r} of type {base_type!r} is not supported by sheet-op mirror replay.",
+            "C1 thicken mirror replay supports upstream surface_sweep / surface_planar / surface_fill "
+            "source sheets (replayed via mirrored sketch/surface ops, never via surface_trim label). "
+            "For other source sheet types use a cross-stage native mirror of the source surface feature.",
+        )
+
+    datum = plane_in.get("datum")
+    offset_mm = m_to_mm(float(plane_in.get("offset") or 0.0))
+    n_vec = list(DATUM_TO_NORMAL_VEC[datum])
+
+    def reflect_pt_mm(pt_mm: list[float]) -> list[float]:
+        d = vec_dot(pt_mm, n_vec) - offset_mm
+        return [float(pt_mm[i]) - 2.0 * d * n_vec[i] for i in range(3)]
+
+    def reflect_vec(v: list[float]) -> list[float]:
+        d = vec_dot(v, n_vec)
+        return [float(v[i]) - 2.0 * d * n_vec[i] for i in range(3)]
+
+    def mirror_native_sketch(sk_op: dict[str, Any], new_label: str) -> dict[str, Any]:
+        pl = sk_op.get("plane")
+        entities = sk_op.get("entities")
+        if (
+            not isinstance(pl, dict)
+            or not is_vec3(pl.get("origin"))
+            or not is_vec3(pl.get("u_axis"))
+            or not is_vec3(pl.get("v_axis"))
+            or not isinstance(entities, list)
+            or not entities
+        ):
+            raise SurfaceGap(
+                f"Source sketch {sk_op.get('label')!r} lacks explicit plane or entities for mirroring.",
+                "Use a source surface built from explicit-frame sketches or mirror in a native plan stage.",
+            )
+        u_new = reflect_vec([float(c) for c in pl["u_axis"]])
+        v_new = [-c for c in reflect_vec([float(c) for c in pl["v_axis"]])]
+        n_new = [
+            u_new[1] * v_new[2] - u_new[2] * v_new[1],
+            u_new[2] * v_new[0] - u_new[0] * v_new[2],
+            u_new[0] * v_new[1] - u_new[1] * v_new[0],
+        ]
+        mir_sk = {
+            k: copy.deepcopy(v)
+            for k, v in sk_op.items()
+            if k not in ("label", "plane", "entities", "arc_direction_resolved")
+        }
+        mir_sk["label"] = new_label
+        mir_sk["plane"] = {
+            "origin": [float(c) for c in reflect_pt_mm([float(c) for c in pl["origin"]])],
+            "u_axis": u_new,
+            "v_axis": v_new,
+            "normal": n_new,
+        }
+        norm_sk_ents = normalized_entities(entities) or entities
+        mir_sk["entities"] = [_mirror_entity(ent, False, True) for ent in norm_sk_ents]
+        mir_sk["dimensioning"] = "coordinates"
+        return mir_sk
+
+    prior_ops_by_label = {
+        op["label"]: op
+        for op in prior_ops
+        if isinstance(op, dict) and isinstance(op.get("label"), str)
+    }
+    native_src = prior_ops_by_label.get(base_surf_id)
+    replay_ops: list[dict[str, Any]] = []
+    mir_surf_label = make_unique_label(node_id, "_msrf", used_labels)
+    used_labels.add(mir_surf_label)
+
+    if (
+        isinstance(native_src, dict)
+        and native_src.get("op") == "sweep"
+        and native_src.get("mode") == "surface"
+        and isinstance(native_src.get("trajectory"), str)
+        and isinstance(prior_ops_by_label.get(native_src["trajectory"]), dict)
+    ):
+        traj_sk = prior_ops_by_label[native_src["trajectory"]]
+        mir_traj_label = make_unique_label(node_id, "_mtraj", used_labels)
+        mir_traj_sk = mirror_native_sketch(traj_sk, mir_traj_label)
+        replay_ops.append(mir_traj_sk)
+        mir_swp = copy.deepcopy(native_src)
+        mir_swp["label"] = mir_surf_label
+        mir_swp["trajectory"] = mir_traj_label
+        mir_swp["mode"] = "surface"
+        pf = native_src.get("profile_frame")
+        if (
+            isinstance(native_src.get("profile"), list)
+            and isinstance(pf, dict)
+            and is_vec3(pf.get("u_axis"))
+            and is_vec3(pf.get("v_axis"))
+        ):
+            mir_swp["profile_frame"] = {
+                "u_axis": reflect_vec([float(c) for c in pf["u_axis"]]),
+                "v_axis": [-c for c in reflect_vec([float(c) for c in pf["v_axis"]])],
+            }
+            raw_prof = native_src["profile"]
+            norm_prof = normalized_entities(raw_prof) or raw_prof
+            mir_swp["profile"] = [_mirror_entity(ent, False, True) for ent in norm_prof]
+            mir_swp.pop("sketch", None)
+        elif (
+            isinstance(native_src.get("sketch"), str) and native_src["sketch"] in prior_ops_by_label
+        ):
+            prof_sk = prior_ops_by_label[native_src["sketch"]]
+            mir_prof_label = make_unique_label(node_id, "_mprof", used_labels)
+            replay_ops.append(mirror_native_sketch(prof_sk, mir_prof_label))
+            mir_swp["sketch"] = mir_prof_label
+            mir_swp.pop("profile", None)
+            mir_swp.pop("profile_frame", None)
+        else:
+            raise SurfaceGap(
+                f"Source sweep {base_surf_id!r} lacks inline profile/profile_frame or a sketch label.",
+                "Mirror this surface sheet in a native plan stage instead of C1 thicken replay.",
+            )
+        replay_ops.append(mir_swp)
+    elif (
+        isinstance(native_src, dict)
+        and native_src.get("op") == "surface_fill"
+        and isinstance(native_src.get("sketch"), str)
+        and isinstance(prior_ops_by_label.get(native_src["sketch"]), dict)
+    ):
+        bound_sk = prior_ops_by_label[native_src["sketch"]]
+        mir_bound_label = make_unique_label(node_id, "_mbnd", used_labels)
+        replay_ops.append(mirror_native_sketch(bound_sk, mir_bound_label))
+        mir_fill = copy.deepcopy(native_src)
+        mir_fill["label"] = mir_surf_label
+        mir_fill["sketch"] = mir_bound_label
+        replay_ops.append(mir_fill)
+    else:
+        raise SurfaceGap(
+            f"Upstream surface {base_surf_id!r} did not produce a replayable sweep(mode='surface') or surface_fill op.",
+            "Mirror this source surface in a native stage (cross-plan feature mirror or mirrored sketch rebuild).",
+        )
+
+    quilt_label = mir_surf_label
+    strategy = "mirror_replay_source_sheet_then_thicken"
+    if trim_node is not None and trim_sk is not None and trim_pick_mm is not None:
+        frame = trim_sk.get("frame")
+        if not isinstance(frame, dict) and isinstance(trim_sk.get("ref"), dict):
+            frame = trim_sk["ref"].get("frame")
+        if (
+            not isinstance(frame, dict)
+            or not is_vec3(frame.get("origin"))
+            or not is_vec3(frame.get("xdir"))
+            or not is_vec3(frame.get("ydir"))
+        ):
+            raise SurfaceGap(
+                "Trim tool sketch lacks an explicit origin/xdir/ydir frame for exact mirroring.",
+                "Provide an explicit sketch frame on the trim tool sketch, or use a native plan stage.",
+            )
+        entities, sk_gaps, _ = map_sketch_profile(trim_sk["profile"], node_id=trim_sk["id"])
+        norm_entities = normalized_entities(entities)
+        if sk_gaps or not norm_entities:
+            raise SurfaceGap(
+                f"Trim tool sketch {trim_sk['id']!r} profile could not be normalized for mirroring.",
+                "Fix trim tool sketch profile primitives so the mirrored sketch is well-defined.",
+            )
+        mir_entities = [_mirror_entity(ent, False, True) for ent in norm_entities]
+        mir_plane = {
+            "origin": reflect_pt_mm(pt3_m_to_mm(frame["origin"])),
+            "u_axis": reflect_vec([float(c) for c in frame["xdir"]]),
+            "v_axis": [-c for c in reflect_vec([float(c) for c in frame["ydir"]])],
+        }
+        mir_keep_mm = reflect_pt_mm(trim_pick_mm)
+        mir_sk_label = make_unique_label(node_id, "_msk", used_labels)
+        mir_trim_label = make_unique_label(node_id, "_mtr", used_labels)
+        replay_ops.append(
+            {
+                "op": "sketch",
+                "label": mir_sk_label,
+                "plane": mir_plane,
+                "dimensioning": "coordinates",
+                "endpoint_policy": "weld",
+                "max_endpoint_move_mm": 0.01,
+                "entities": mir_entities,
+            }
+        )
+        replay_ops.append(
+            {
+                "op": "surface_trim",
+                "label": mir_trim_label,
+                "target": {"kind": "quilt_feature", "label": mir_surf_label},
+                "tool": {"kind": "sketch", "label": mir_sk_label},
+                "keep_near_point": mir_keep_mm,
+            }
+        )
+        quilt_label = mir_trim_label
+        strategy = "mirror_replay_source_sheet_mirror_trim_sketch_retrim_then_thicken"
+
+    replay_ops.append(
+        {
+            "op": "thicken",
+            "label": node_id,
+            "reference": {"kind": "quilt_feature", "label": quilt_label},
+            "thickness": m_to_mm(thickness) * 2.0,
+            "side": "symmetric",
+            "mode": "add",
+            "new_body": True,
+        }
+    )
+    return replay_ops, strategy
 
 
 def _compile_node(
@@ -2211,6 +2570,7 @@ def _compile_node(
     skip_sw_datum_flip: bool = False,
     canonical_datum: bool = False,
     catia_source: bool = False,
+    prior_compiled_ops: list[dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], list[str], list[str]]:
     """Compile one validated SW graph node to Creo operation dicts."""
     node_id = str(node["id"])
@@ -3236,6 +3596,11 @@ def _compile_node(
                 target_node.get("merge_result") is False or target_node.get("new_body") is True
             )
             active_bodies = _prior_active_solid_bodies(prior_nodes)
+            body_aliases = _prior_solid_body_aliases(prior_nodes)
+            sole_active_body = body_aliases is not None and len(body_aliases) == 1
+            target_in_sole_active = sole_active_body and target_id in next(
+                iter(body_aliases.values())
+            )
 
             if is_replayable_feat and (src_new_body == merge_solids):
                 _mb_gap(
@@ -3269,7 +3634,11 @@ def _compile_node(
                 op_nodes.append(node_id)
                 produced.append(node_id)
                 used_labels.add(node_id)
-            elif merge_solids and active_bodies is not None and active_bodies == {target_id}:
+            elif (
+                merge_solids
+                and active_bodies is not None
+                and (active_bodies == {target_id} or target_in_sole_active)
+            ):
                 ops.append(
                     {
                         "op": "mirror",
@@ -3292,22 +3661,69 @@ def _compile_node(
                 op_nodes.append(node_id)
                 produced.append(node_id)
                 used_labels.add(node_id)
-            else:
-                extra_hint = (
-                    "For a thicken body with merge_solids=false, mirror its upstream quilt directly "
-                    "(e.g. mirror(references=[{'kind':'quilt','id':<kept_quilt_id from surface_trim>}])) "
-                    "then thicken(..., new_body=True) in a native creo_execute_plan stage."
-                    if target_type == "thicken" and not merge_solids
-                    else (
-                        "Replay the creating extrude/revolve/sweep feature, or mirror the specific "
-                        "body's quilts in a native plan; never use whole-part mirror when other bodies exist."
+            elif target_type == "thicken" and target_node is not None and not merge_solids:
+                try:
+                    replay_ops, strategy = _lower_mirror_thicken_replay(
+                        node,
+                        target_node,
+                        plane_in,
+                        prior_nodes,
+                        prior_compiled_ops if prior_compiled_ops is not None else ops,
+                        sketch_nodes,
+                        used_labels,
                     )
-                )
+                except SurfaceGap as exc:
+                    _mb_gap(
+                        f"mirror_body '{node_id}' (thicken target '{target_id}', merge_solids=False) "
+                        f"deterministic replay not applicable: {exc}",
+                        exc.hint,
+                    )
+                else:
+                    ops.extend(replay_ops)
+                    op_nodes.extend([node_id] * len(replay_ops))
+                    produced.append(node_id)
+                    used_labels.add(node_id)
+                    warnings.append(
+                        {
+                            "code": "CROSSCAD_MIRROR_BODY_THICKEN_REPLAY",
+                            "node_id": node_id,
+                            "message": (
+                                f"mirror_body '{node_id}' lowered via {strategy}: replayed mirrored upstream "
+                                "source sheet via sketch/surface ops + mirrored trim sketch/keep point + "
+                                "symmetric thicken (new_body=True), without ProMirror surface-quilt mirror "
+                                "or mirroring surface_trim labels."
+                            ),
+                        }
+                    )
+            else:
+                if target_type == "thicken" and not merge_solids:
+                    extra_hint = (
+                        "Lower thicken mirror replay requires an independent source thicken "
+                        "(merge_result=false), side='both', and an upstream surface_sweep / "
+                        "surface_planar / surface_fill source sheet (never a surface_trim label). "
+                        "For other sheet types mirror the untrimmed source surface feature in a "
+                        "cross-stage native plan (mirror(references=[{'kind':'feature','label':"
+                        "'<upstream_surf>'}], keep_original=True)) -> surface_trim -> thicken."
+                    )
+                elif active_bodies is None:
+                    extra_hint = (
+                        "Static tracking could not prove the active solid body set (tracked_active_bodies=unknown), "
+                        "so whole-part mirror is not auto-selected. Verify sole surviving body or mirror "
+                        "the creating extrude/revolve/sweep feature explicitly in a native plan."
+                    )
+                else:
+                    extra_hint = (
+                        f"Other active solid bodies exist ({sorted(active_bodies)}) or target is not a "
+                        "provably sole surviving body; whole-part mirror would also mirror those bodies. "
+                        "Replay the creating extrude/revolve/sweep feature, or mirror the specific "
+                        "body's upstream surface feature in a native plan."
+                    )
                 _mb_gap(
                     (
                         f"mirror_body '{node_id}' cannot be soundly auto-lowered for bodies=[{target_id!r}] "
                         f"(type={target_type}, merge_solids={merge_solids}, tracked_active_bodies={sorted(active_bodies) if active_bodies is not None else 'unknown'}). "
-                        "Creo ProMirror forbids kind='body' and replay mirror only covers extrude/revolve/sweep."
+                        "Creo ProMirror forbids kind='body'; C1 supports source feature replay, "
+                        "verified sole-body whole-part mirror, and symmetric thicken replay."
                     ),
                     extra_hint,
                 )
@@ -4066,12 +4482,14 @@ def compile_sw_graph(
                             skip_sw_datum_flip=skip_sw_datum_flip,
                             canonical_datum=direction_basis == "canonical_datum",
                             catia_source=effective_source_cad == "catia",
+                            prior_compiled_ops=operations,
                         )
                         node_gaps = gaps[gap_before:]
                         if node_gaps:
                             if compat_entry is not None:
                                 compat_entry["status"] = "gap"
                                 compat_entry["reason_code"] = node_gaps[0]["code"]
+                                compat_entry["message"] = node_gaps[0]["message"]
                                 compat_entry["hint"] = node_gaps[0]["hint"]
                         else:
                             if compat_entry is not None:
@@ -4117,12 +4535,14 @@ def compile_sw_graph(
                 skip_sw_datum_flip=skip_sw_datum_flip,
                 canonical_datum=direction_basis == "canonical_datum",
                 catia_source=effective_source_cad == "catia",
+                prior_compiled_ops=operations,
             )
             node_gaps = gaps[gap_before:]
             if node_gaps:
                 if compat_entry is not None:
                     compat_entry["status"] = "gap"
                     compat_entry["reason_code"] = node_gaps[0]["code"]
+                    compat_entry["message"] = node_gaps[0]["message"]
                     compat_entry["hint"] = node_gaps[0]["hint"]
             else:
                 if compat_entry is not None:
@@ -4134,14 +4554,18 @@ def compile_sw_graph(
     # BUG-348: Static multi-body consistency check — every body label named by
     # boolean_bodies must originate from an independent solid body creator
     # (either the first solid-adding op, an op with new_body=True, or a prior
-    # boolean_bodies/geometry_transform).
+    # boolean_bodies/geometry_transform), OR be a cut/in-place feature label that
+    # resolves to an existing body via ProSolidBodyFeaturesGet.
     solid_body_labels: set[str] = set()
+    inherited_body_labels: set[str] = set()
     first_solid_seen = False
     for idx_op, op_item in enumerate(operations):
         op_name = op_item.get("op")
         op_lbl = op_item.get("label")
         if op_name in ("extrude", "revolve", "sweep", "loft", "thicken", "solidify", "box"):
             is_add = op_item.get("mode", "add") == "add"
+            if isinstance(op_lbl, str) and not is_add:
+                inherited_body_labels.add(op_lbl)
             if is_add and isinstance(op_lbl, str):
                 if not first_solid_seen:
                     first_solid_seen = True
@@ -4156,7 +4580,11 @@ def compile_sw_graph(
                     for ref in op_item.get(role) or ():
                         if isinstance(ref, dict) and ref.get("kind") == "body":
                             rlbl = ref.get("label")
-                            if isinstance(rlbl, str) and rlbl not in solid_body_labels:
+                            if (
+                                isinstance(rlbl, str)
+                                and rlbl not in solid_body_labels
+                                and rlbl not in inherited_body_labels
+                            ):
                                 nid_err = (
                                     operation_nodes[idx_op]
                                     if idx_op < len(operation_nodes)

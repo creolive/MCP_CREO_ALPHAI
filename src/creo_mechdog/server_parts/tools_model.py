@@ -460,6 +460,68 @@ _IR_COMPACT_REJECTION_MAX_ITEMS = 20
 _IR_COMPACT_REJECTION_MAX_BYTES = 7800
 
 
+def _crosscad_package_route_info(ir_file: str | None) -> dict[str, Any]:
+    """Surface crosscad-package/1 manifest route metadata and native stage recipes on IR GAPs."""
+    if not ir_file or not isinstance(ir_file, str):
+        return {}
+    try:
+        from pathlib import Path
+
+        p = Path(ir_file).expanduser()
+        base = p.parent.resolve()
+        info: dict[str, Any] = {}
+        manifest: dict[str, Any] | None = None
+        for folder in (base, base.parent):
+            mpath = folder / "manifest.json"
+            if mpath.is_file():
+                try:
+                    loaded = json.loads(mpath.read_text(encoding="utf-8"))
+                except Exception:
+                    loaded = None
+                if isinstance(loaded, dict) and (
+                    loaded.get("package_schema") == "crosscad-package/1"
+                    or loaded.get("schema") == "crosscad-package/1"
+                    or loaded.get("package") == "crosscad-package/1"
+                ):
+                    manifest = loaded
+                    break
+        if manifest is not None:
+            if isinstance(manifest.get("recommended_route"), str):
+                info["manifest_recommended_route"] = manifest["recommended_route"]
+            if isinstance(manifest.get("creo_ir_direct_supported"), bool):
+                info["manifest_creo_ir_direct_supported"] = manifest["creo_ir_direct_supported"]
+
+        stem_name = p.name[: -len(".ir.json")] if p.name.endswith(".ir.json") else p.stem
+        sibling_stages = base / f"{stem_name}.stages.json"
+        stage_files = sorted(base.glob("*.stages.json")) if base.is_dir() else []
+        if sibling_stages.is_file():
+            info["native_stages_file"] = str(sibling_stages)
+        elif stage_files:
+            info["native_stages_files"] = [str(s) for s in stage_files[:5]]
+
+        if manifest is not None or "native_stages_file" in info or "native_stages_files" in info:
+            stages_hint = (
+                f" Native stage recipes exist (e.g. {info['native_stages_file']})"
+                if "native_stages_file" in info
+                else " Cross-package native stage recipes (*.stages.json, mechdog-native-stages/1) exist"
+            )
+            info["package_route_hint"] = (
+                "crosscad-package/1 package detected: crosscad_ir.validate() L1 pass does NOT "
+                "guarantee creo_execute_ir C1 compilability. Never rewrite node geometry/topology "
+                "to squeeze into a C1 subset on GAP."
+                + stages_hint
+                + ". Execute stages strictly in serial order via "
+                "creo_execute_plan(operations=<stage['operations']> from <key>.stages.json, "
+                "model_name=<key> on the first stage then model_id + expected_revision on later "
+                "stages, verify_mode='final_reload'), or extract each bare operations array to a "
+                "temp file outside the package for plan_file (plan_file rejects dict wrappers). "
+                "Do not modify the original package files."
+            )
+        return info
+    except Exception:
+        return {}
+
+
 def _compact_ir_rejection_payload(
     payload: dict[str, Any],
     *,
@@ -467,7 +529,11 @@ def _compact_ir_rejection_payload(
     max_items: int = _IR_COMPACT_REJECTION_MAX_ITEMS,
     max_bytes: int = _IR_COMPACT_REJECTION_MAX_BYTES,
 ) -> dict[str, Any]:
-    """Bound offline IR rejection payloads for compact/summary/poll responses (BUG-371)."""
+    """Bound offline IR rejection payloads for compact/summary/poll responses (BUG-371).
+
+    Preserves gaps[].message and node_id for <=8 GAPs by compacting compatibility entries
+    and trimming long hints first instead of dropping whole GAP messages (BUG-385).
+    """
     compact: dict[str, Any] = {}
     for key in (
         "status",
@@ -478,10 +544,20 @@ def _compact_ir_rejection_payload(
         "suspected_skeleton_ir",
         "hint",
         "skeleton_ir_stats",
+        "package_route_hint",
+        "native_stages_file",
+        "native_stages_files",
+        "manifest_recommended_route",
+        "manifest_creo_ir_direct_supported",
     ):
         if key in payload:
             compact[key] = payload[key]
     compact["response_detail"] = response_detail
+
+    def _copy_item(item: Any) -> Any:
+        if not isinstance(item, dict):
+            return item
+        return {k: v for k, v in item.items() if v is not None}
 
     raw_errors = payload.get("errors")
     total_errors = 0
@@ -493,7 +569,7 @@ def _compact_ir_rejection_payload(
             error_summary[code] = error_summary.get(code, 0) + 1
         compact["error_summary"] = error_summary
         compact["total_error_count"] = total_errors
-        compact["errors"] = list(raw_errors[:max_items])
+        compact["errors"] = [_copy_item(it) for it in raw_errors[:max_items]]
         compact["truncated_error_count"] = max(0, total_errors - len(compact["errors"]))
 
     raw_gaps = payload.get("gaps")
@@ -510,50 +586,118 @@ def _compact_ir_rejection_payload(
             gap_summary[code] = gap_summary.get(code, 0) + 1
         compact["gap_summary"] = gap_summary
         compact["total_gap_count"] = total_gaps
-        compact["gaps"] = list(raw_gaps[:max_items])
+        compact["gaps"] = [_copy_item(it) for it in raw_gaps[:max_items]]
         compact["truncated_gap_count"] = max(0, total_gaps - len(compact["gaps"]))
 
+    def _lookup_issue_message(node_id: Any, reason_code: Any, pool: list[Any]) -> Any:
+        if not isinstance(node_id, str):
+            return None
+        cands = [x for x in pool if isinstance(x, dict) and x.get("node_id") == node_id]
+        for c in cands:
+            if c.get("code") == reason_code or c.get("reason_code") == reason_code:
+                if c.get("message"):
+                    return c.get("message")
+        return cands[0].get("message") if cands else None
+
     raw_compat = payload.get("compatibility")
+    compat_status_counts: dict[str, int] = {}
     if isinstance(raw_compat, list):
+        for entry in raw_compat:
+            st = str(entry.get("status") or "unknown") if isinstance(entry, dict) else "unknown"
+            compat_status_counts[st] = compat_status_counts.get(st, 0) + 1
         if len(raw_compat) > max_items:
-            status_counts: dict[str, int] = {}
-            for entry in raw_compat:
-                st = str(entry.get("status") or "unknown") if isinstance(entry, dict) else "unknown"
-                status_counts[st] = status_counts.get(st, 0) + 1
             compact["compatibility_truncated"] = True
             compact["total_compatibility_count"] = len(raw_compat)
-            compact["compatibility_summary"] = status_counts
+            compact["compatibility_summary"] = compat_status_counts
         else:
-            compact["compatibility"] = list(raw_compat)
+            projected_compat: list[dict[str, Any]] = []
+            for entry in raw_compat:
+                if not isinstance(entry, dict):
+                    continue
+                item: dict[str, Any] = {}
+                for k in ("node_id", "node_type", "status"):
+                    if entry.get(k) is not None:
+                        item[k] = entry[k]
+                if entry.get("status") in ("gap", "error"):
+                    reason_code = entry.get("reason_code")
+                    if reason_code is not None:
+                        item["reason_code"] = reason_code
+                    msg = entry.get("message")
+                    if not msg:
+                        pool = raw_gaps if entry.get("status") == "gap" else raw_errors
+                        msg = _lookup_issue_message(entry.get("node_id"), reason_code, pool or [])
+                    if msg:
+                        item["message"] = msg
+                projected_compat.append(item)
+            compact["compatibility"] = projected_compat
 
     raw_warnings = payload.get("warnings")
     total_warnings = 0
     if isinstance(raw_warnings, list):
         total_warnings = len(raw_warnings)
-        if total_warnings > max_items:
-            compact["warnings"] = list(raw_warnings[:max_items])
+        compact["warnings"] = [_copy_item(it) for it in raw_warnings[:max_items]]
+        if total_warnings > max_items or compact["warnings"]:
             compact["total_warning_count"] = total_warnings
-            compact["truncated_warning_count"] = total_warnings - len(compact["warnings"])
-        else:
-            compact["warnings"] = list(raw_warnings)
+            compact["truncated_warning_count"] = max(0, total_warnings - len(compact["warnings"]))
 
     def _encoded_size(doc: dict[str, Any]) -> int:
         return len(json.dumps(doc, ensure_ascii=False).encode("utf-8"))
 
-    # Safety byte guard: trim sample lists progressively while preserving summaries & hints.
-    for list_key, total_count, trunc_key in (
+    # Step 1: shorten long hints rather than dropping GAP messages.
+    if _encoded_size(compact) > max_bytes:
+        for list_key in ("gaps", "errors"):
+            items = compact.get(list_key)
+            if isinstance(items, list):
+                for it in items:
+                    if (
+                        isinstance(it, dict)
+                        and isinstance(it.get("hint"), str)
+                        and len(it["hint"]) > 160
+                    ):
+                        it["hint"] = it["hint"][:160] + "..."
+
+    # Step 2: if <=8 GAPs are present, summarize compatibility list before losing any GAP.
+    if (
+        _encoded_size(compact) > max_bytes
+        and total_gaps <= 8
+        and isinstance(compact.get("compatibility"), list)
+    ):
+        compact.pop("compatibility", None)
+        compact["compatibility_truncated"] = True
+        compact["total_compatibility_count"] = (
+            len(raw_compat) if isinstance(raw_compat, list) else 0
+        )
+        compact["compatibility_summary"] = compat_status_counts
+
+    # Step 3: drop hint strings from gaps/errors while keeping node_id + message + code.
+    if _encoded_size(compact) > max_bytes:
+        for list_key in ("gaps", "errors"):
+            items = compact.get(list_key)
+            if isinstance(items, list):
+                for it in items:
+                    if isinstance(it, dict):
+                        it.pop("hint", None)
+
+    # Step 4: hard byte budget fallback, trimming sample lists progressively.
+    trunc_meta = (
         ("warnings", total_warnings, "truncated_warning_count"),
         ("gaps", total_gaps, "truncated_gap_count"),
         ("errors", total_errors, "truncated_error_count"),
+    )
+    while _encoded_size(compact) > max_bytes and any(
+        isinstance(compact.get(k), list) and compact[k] for k, _, _ in trunc_meta
     ):
-        while _encoded_size(compact) > max_bytes and isinstance(compact.get(list_key), list):
-            items = compact[list_key]
-            if not items:
-                break
-            items.pop()
-            compact[trunc_key] = max(0, total_count - len(items))
-            if list_key == "warnings" and "total_warning_count" not in compact:
-                compact["total_warning_count"] = total_warnings
+        non_empty = [t for t in trunc_meta if isinstance(compact.get(t[0]), list) and compact[t[0]]]
+        # Trim warnings first, then largest remaining sample list.
+        chosen = next(
+            (t for t in non_empty if t[0] == "warnings"),
+            None,
+        ) or max(non_empty, key=lambda t: len(compact[t[0]]))
+        compact[chosen[0]].pop()
+        _, total_count, trunc_key = chosen
+        compact[trunc_key] = max(0, total_count - len(compact[chosen[0]]))
+        if chosen[0] == "warnings":
+            compact["total_warning_count"] = total_warnings
 
     return compact
 
@@ -739,6 +883,7 @@ async def creo_execute_ir(
             )
     except IRValidationError as exc:
         payload = dict(exc.payload)
+        payload.update(_crosscad_package_route_info(ir_file))
         if "suspected_skeleton_ir" not in payload:
             skeleton_info = detect_skeleton_ir(ir_doc)
             if skeleton_info is not None:
