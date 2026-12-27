@@ -23,7 +23,7 @@ class OperationValidationError(ValidationError):
     """Keep the ValidationError interface while giving users a small message."""
 
     def __str__(self) -> str:
-        errors = self.errors(include_url=False, include_context=True, include_input=False)
+        errors = self.errors(include_url=False, include_context=True, include_input=True)
         lines = []
         for error in errors[:_MAX_ERRORS]:
             loc = list(error["loc"])
@@ -62,7 +62,29 @@ class OperationValidationError(ValidationError):
                 else:
                     message = "Unknown operation; see creo_capabilities for enabled op names"
             elif kind == "union_tag_not_found":
-                message = "An op field is required"
+                ctx = error.get("ctx") or {}
+                disc = str(ctx.get("discriminator") or "").strip("'\"")
+                inp = error.get("input")
+                nested_entity = disc == "type" or any(
+                    part in ("profile", "entities") for part in loc
+                )
+                if nested_entity and disc != "op":
+                    if isinstance(inp, dict) and isinstance(inp.get("kind"), str):
+                        bad_kind = inp.get("kind")[:24]
+                        message = (
+                            "Missing native entity discriminator field 'type' (found CrossCAD "
+                            f"IR 'kind={bad_kind!r}' instead): native profile/entities items use "
+                            "'type', e.g. type='arc' with name/center/radius/start_angle/"
+                            "end_angle/dir or three_points. CrossCAD IR kind/cx/cy/x1/y1/x2/y2 "
+                            "is not native sweep.profile syntax; see crosscad_interop.md"
+                        )
+                    else:
+                        message = (
+                            "Missing nested entity 'type' field (this position expects a native "
+                            "entity type tag such as 'arc'/'line', not an 'op' name)"
+                        )
+                else:
+                    message = "An op field is required"
             else:
                 message = error["msg"].removeprefix("Value error, ")
             message = " ".join(message.split())

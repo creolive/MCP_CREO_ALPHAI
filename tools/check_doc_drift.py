@@ -75,6 +75,35 @@ def _doc_targets(root: Path) -> list[Path]:
     return sorted(set(targets))
 
 
+def _check_skill_baseline_version(root: Path) -> list[dict]:
+    """BUG-377: SKILL.md '基线版本 **X.Y.Z**' must match version.py VERSION."""
+    version_path = root / "version.py"
+    skill_path = root / ".agents" / "skills" / "creo-modeling" / "SKILL.md"
+    if not version_path.is_file() or not skill_path.is_file():
+        return []
+    try:
+        vtext = version_path.read_text(encoding="utf-8", errors="replace")
+        stext = skill_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    vm = re.search(r"^VERSION\s*=\s*['\"]([^'\"]+)['\"]", vtext, flags=re.M)
+    sm = re.search(r"基线版本\s*\*\*([^*]+)\*\*", stext)
+    if vm is None or sm is None:
+        return []
+    expected = vm.group(1).strip()
+    actual = sm.group(1).strip()
+    if expected == actual:
+        return []
+    rel = skill_path.relative_to(root).as_posix()
+    return [
+        {
+            "file": rel,
+            "expected_version": expected,
+            "actual_version": actual,
+        }
+    ]
+
+
 def check_doc_drift(root: Path) -> dict:
     registered = set(capabilities.REGISTERED_OPERATIONS)
     files = _doc_targets(root)
@@ -99,6 +128,7 @@ def check_doc_drift(root: Path) -> dict:
 
     undocumented = sorted(registered - mentioned_ops)
     stale_recipe_summaries = _check_recipe_index_stale_summaries(root)
+    skill_baseline_mismatches = _check_skill_baseline_version(root)
     return {
         "root": str(root),
         "files_scanned": len(files),
@@ -106,8 +136,11 @@ def check_doc_drift(root: Path) -> dict:
         "documented_op_count": len(mentioned_ops),
         "unknown_ops_in_docs": unknown_ops,
         "stale_recipe_summaries": stale_recipe_summaries,
+        "skill_baseline_mismatches": skill_baseline_mismatches,
         "undocumented_ops": undocumented,
-        "consistent": (not unknown_ops) and (not stale_recipe_summaries),
+        "consistent": (
+            not unknown_ops and not stale_recipe_summaries and not skill_baseline_mismatches
+        ),
     }
 
 

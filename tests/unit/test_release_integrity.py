@@ -276,6 +276,7 @@ class SeedArchiveInstallTests(SeedArchiveFixture):
 _PACKAGING_IGNORE = shutil.ignore_patterns(
     ".git",
     ".venv",
+    ".tmp",
     "build",
     "jobs",
     "models",

@@ -13,6 +13,7 @@ import math
 from typing import Any
 
 from .refs_map import DATUM_TO_NORMAL_AXIS, make_unique_label
+from .sketch_map import map_sketch_profile
 from .units import is_finite_number, is_vec3, m_to_mm, pt2_m_to_mm, pt3_m_to_mm
 
 Node = dict[str, Any]
@@ -474,14 +475,59 @@ def _translated_loft(node: Node, sketches: dict[str, Node]) -> Node:
     )
 
 
-def _source(prior: list[Node], sketches: dict[str, Node]) -> tuple[str, list[float], list[float]]:
+def _native_planar_route_hint(source_ids: list[str], purpose: str) -> str:
+    target_hint = (
+        f"target an explicit upstream quilt feature such as {source_ids[0]!r}"
+        if source_ids
+        else "target an explicit upstream quilt feature"
+    )
+    multi_note = (
+        f"Multiple prior non-sketch nodes exist ({len(source_ids)}); "
+        if len(source_ids) > 1
+        else ""
+    )
+    if purpose == "trim":
+        return (
+            "C1 auto-trim only covers a single XY rectangular surface_planar/surface_fill "
+            "(vertical line sketch tool) and its cascaded XY trims via surface_bodies + right/top "
+            f"datum tools. {multi_note}For freeform sheets (surface_sweep, surface_extrude, "
+            "surface_offset) split execution into a native creo_execute_plan stage with "
+            "surface_trim(target={'kind':'quilt_feature','label':'<surf_label>'}, "
+            "tool={'kind':'sketch','label':'<trim_sketch>'} or {'kind':'datum_plane','label':...} "
+            "or {'kind':'quilt_feature','label':...}, keep_near_point=[x_mm,y_mm,z_mm]) "
+            f"({target_hint}; sketch tools auto-expand into a trimming curtain per FEAT-241), "
+            "then thicken from that label or mirror using kind='quilt' with the receipt's "
+            "kept_quilt_id/result_quilt_id."
+        )
+    return (
+        "C1 auto-offset only covers a single XY rectangular surface_planar/surface_fill. "
+        f"{multi_note}For curved or already-offset sheets use native surface_offset with an "
+        f"explicit quilt reference ({target_hint})."
+    )
+
+
+def _source(
+    prior: list[Node],
+    sketches: dict[str, Node],
+    purpose: str = "trim",
+) -> tuple[str, list[float], list[float]]:
     # Ordinary trim identifies a region, not a target body. Never pick the
     # last quilt by convention when a second candidate or a body is present.
     sources = [n for n in prior if n.get("type") != "sketch"]
-    if len(sources) != 1 or sources[0].get("type") not in ("surface_planar", "surface_fill"):
+    source_ids = [str(n.get("id")) for n in sources if n.get("id") is not None]
+    subject = "Trim target" if purpose == "trim" else "Offset source"
+    if len(sources) != 1:
+        kinds = sorted({str(n.get("type")) for n in sources})
         raise SurfaceGap(
-            "Source sheet is not unique.",
-            "Use one rectangular surface_planar or surface_fill and only sketches before this operation.",
+            f"{subject} sheet is not unique ({len(sources)} non-sketch prior nodes: {source_ids} of types {kinds}).",
+            _native_planar_route_hint(source_ids, purpose),
+        )
+    src_type = sources[0].get("type")
+    if src_type not in ("surface_planar", "surface_fill"):
+        raise SurfaceGap(
+            f"{subject} sheet type '{src_type}' is outside the C1 planar {purpose} subset "
+            f"(source id {sources[0].get('id')!r}).",
+            _native_planar_route_hint(source_ids, purpose),
         )
     src = sources[0]
     if src["type"] == "surface_planar":
@@ -627,8 +673,7 @@ def _sweep_path_z(sketches: dict[str, Node], key: Any) -> None:
         )
 
 
-def _sweep(node: Node, sketches: dict[str, Node]) -> Node:
-    _fields(node, "type", "id", "sketch", "path")
+def _sweep_circle(node: Node, sketches: dict[str, Node]) -> Node:
     _sweep_path_z(sketches, node["path"])
     circle = _primitive(sketches, node["sketch"], "circle")
     _fields(circle, "kind", "cx", "cy", "radius", "diameter", "eid")
@@ -652,6 +697,251 @@ def _sweep(node: Node, sketches: dict[str, Node]) -> Node:
         capped=False,
         profile=[dict(type="circle", name="e1", center=[0, 0], radius=m_to_mm(r))],
     )
+
+
+def _ortho_plane_frame(sk: Node) -> tuple[list[float], list[float], list[float]]:
+    """Validate a general planar 2D sketch frame and return (origin_mm, xdir, ydir)."""
+    _fields(sk, *_SKETCH_META_FIELDS)
+    frame = sk.get("frame")
+    if not isinstance(frame, dict):
+        raise SurfaceGap("Unsupported sketch orientation.", "Provide a planar sketch frame.")
+    _fields(frame, "origin", "xdir", "ydir")
+    origin, xdir, ydir = frame.get("origin"), frame.get("xdir"), frame.get("ydir")
+    if not (is_vec3(origin) and is_vec3(xdir) and is_vec3(ydir)):
+        raise SurfaceGap("Unsupported sketch orientation.", "Provide finite 3D frame axes.")
+    xx, xy, xz = (float(v) for v in xdir)
+    yx, yy, yz = (float(v) for v in ydir)
+    nx = math.sqrt(xx * xx + xy * xy + xz * xz)
+    ny = math.sqrt(yx * yx + yy * yy + yz * yz)
+    dot_xy = xx * yx + xy * yy + xz * yz
+    if abs(nx - 1.0) > 1e-6 or abs(ny - 1.0) > 1e-6 or abs(dot_xy) > 1e-6:
+        raise SurfaceGap("Unsupported sketch orientation.", "Use orthonormal xdir and ydir axes.")
+    return _point_mm(origin), [xx, xy, xz], [yx, yy, yz]
+
+
+def _chain_points_2d_mm(prim: Node) -> tuple[tuple[float, float], tuple[float, float]]:
+    kind = prim.get("kind")
+    if kind == "line":
+        _fields(prim, "kind", "x1", "y1", "x2", "y2", "eid", "construction")
+    elif kind == "arc":
+        _fields(
+            prim,
+            "kind",
+            "cx",
+            "cy",
+            "x1",
+            "y1",
+            "x2",
+            "y2",
+            "dir",
+            "eid",
+            "construction",
+        )
+        direction = prim.get("dir")
+        if (
+            not isinstance(direction, int)
+            or isinstance(direction, bool)
+            or direction not in (-1, 1)
+        ):
+            raise SurfaceGap("Invalid arc direction.", "Use dir=1 (CCW) or dir=-1 (CW).")
+    else:
+        raise SurfaceGap(
+            f"Unsupported sweep curve kind {kind!r}.",
+            "Use only line and arc segments for the open sweep path/profile chain.",
+        )
+    pts = tuple(
+        (m_to_mm(_number(prim[f"{a}"])), m_to_mm(_number(prim[f"{b}"])))
+        for a, b in (("x1", "y1"), ("x2", "y2"))
+    )
+    if math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]) <= 1e-5:
+        raise SurfaceGap("Degenerate sweep segment.", "Use segments longer than 0.00001 mm.")
+    return pts[0], pts[1]
+
+
+def _order_open_chain_2d(
+    prims: list[Node], *, role: str, tol_mm: float = 0.01
+) -> list[tuple[Node, bool]]:
+    """Order connected line/arc segments into one open chain.
+
+    Returns ``[(prim, reversed_in_chain), ...]``. Fail-closed on branches,
+    disconnected loops, or closed loops.
+    """
+    if not (1 <= len(prims) <= 32):
+        raise SurfaceGap(
+            f"Invalid {role} segment count.",
+            "Use 1..32 connected line/arc segments for the sweep chain.",
+        )
+    endpoints = [_chain_points_2d_mm(p) for p in prims]
+
+    def dist(a: tuple[float, float], b: tuple[float, float]) -> float:
+        return math.hypot(a[0] - b[0], a[1] - b[1])
+
+    used = {0}
+    ordered: list[tuple[int, bool]] = [(0, False)]
+    cur = endpoints[0][1]
+    start_pt = endpoints[0][0]
+    while len(used) < len(prims):
+        candidates = []
+        for idx in range(len(prims)):
+            if idx in used:
+                continue
+            s, e = endpoints[idx]
+            if dist(s, cur) <= tol_mm:
+                candidates.append((idx, False))
+            if dist(e, cur) <= tol_mm:
+                candidates.append((idx, True))
+        # Deduplicate an exactly closed single segment candidate pair
+        unique_idxs = sorted({i for i, _ in candidates})
+        if not unique_idxs:
+            raise SurfaceGap(
+                f"Disconnected {role} chain.",
+                "Connect consecutive line/arc endpoints within 0.01 mm in one continuous open chain.",
+            )
+        if len(unique_idxs) > 1:
+            raise SurfaceGap(
+                f"Branching {role} chain.",
+                f"Provide a non-branching single {role} chain without forks.",
+            )
+        chosen_idx = unique_idxs[0]
+        # Prefer forward orientation when both endpoints coincide with current point.
+        oriented = [rev for i, rev in candidates if i == chosen_idx]
+        rev = False if False in oriented else oriented[0]
+        used.add(chosen_idx)
+        ordered.append((chosen_idx, rev))
+        s, e = endpoints[chosen_idx]
+        cur = s if rev else e
+    if dist(cur, start_pt) <= tol_mm:
+        raise SurfaceGap(
+            f"Closed {role} chain.",
+            f"Provide an open {role} chain for surface_sweep (closed loops are not lowered here).",
+        )
+    return [(prims[idx], rev) for idx, rev in ordered]
+
+
+def _map_chain_entities(ordered: list[tuple[Node, bool]], node_id: str, prefix: str) -> list[Node]:
+    out: list[Node] = []
+    for idx, (prim, rev) in enumerate(ordered):
+        ents, gaps, _warns = map_sketch_profile([prim], node_id=f"{node_id}_{prefix}{idx + 1}")
+        if gaps or len(ents) != 1:
+            g = gaps[0] if gaps else {}
+            raise SurfaceGap(
+                g.get("message", f"Cannot map sweep segment {idx + 1} entity."),
+                g.get("hint", "Use valid line/arc geometry."),
+            )
+        ent = dict(ents[0])
+        if rev:
+            if ent["type"] == "line":
+                ent["start"], ent["end"] = list(ent["end"]), list(ent["start"])
+            elif ent["type"] == "arc":
+                ent["three_points"] = list(reversed(ent["three_points"]))
+        ent["name"] = f"{prefix}{idx + 1}"
+        out.append(ent)
+    return out
+
+
+def _local_to_world3(
+    pt2_mm: tuple[float, float] | list[float],
+    origin_mm: list[float],
+    xdir: list[float],
+    ydir: list[float],
+) -> list[float]:
+    u, v = float(pt2_mm[0]), float(pt2_mm[1])
+    return [origin_mm[i] + u * xdir[i] + v * ydir[i] for i in range(3)]
+
+
+def _dot3(a: list[float], b: list[float]) -> float:
+    return sum(x * y for x, y in zip(a, b, strict=True))
+
+
+def _sweep_open_section(node: Node, sketches: dict[str, Node]) -> Node:
+    """FEAT-260: open line/arc profile chain along a planar open line/arc path chain."""
+    path_key = node["path"]
+    path_sk = sketches.get(path_key) if isinstance(path_key, str) else None
+    prof_sk = sketches.get(node["sketch"]) if isinstance(node["sketch"], str) else None
+    if not isinstance(path_sk, dict) or not isinstance(prof_sk, dict):
+        raise SurfaceGap(
+            "Cannot prove sweep path or profile sketch geometry.",
+            "Reference two earlier 2D sketch nodes by id for path and profile.",
+        )
+    path_origin_mm, path_x, path_y = _ortho_plane_frame(path_sk)
+    path_real = _real_profile(path_sk.get("profile"))
+    path_ordered = _order_open_chain_2d(path_real, role="path")
+    # Validate path arc radii/geometry offline as well (native sweep uses the trajectory sketch label).
+    _map_chain_entities(path_ordered, node["id"], "t")
+
+    # Chain start point and exact unit tangent in world coordinates (mm).
+    first_prim, first_rev = path_ordered[0]
+    s2, e2 = _chain_points_2d_mm(first_prim)
+    p1_local, p2_local = (e2, s2) if first_rev else (s2, e2)
+    p1_w = _local_to_world3(p1_local, path_origin_mm, path_x, path_y)
+    p2_w = _local_to_world3(p2_local, path_origin_mm, path_x, path_y)
+    dx, dy, dz = (p2_w[i] - p1_w[i] for i in range(3))
+    if first_prim.get("kind") == "arc":
+        cx_local = m_to_mm(_number(first_prim["cx"]))
+        cy_local = m_to_mm(_number(first_prim["cy"]))
+        cw = _local_to_world3((cx_local, cy_local), path_origin_mm, path_x, path_y)
+        rx, ry, rz = p1_w[0] - cw[0], p1_w[1] - cw[1], p1_w[2] - cw[2]
+        rlen = math.sqrt(rx * rx + ry * ry + rz * rz)
+        if rlen <= 1e-9:
+            raise SurfaceGap("Degenerate sweep arc radius.", "Use an arc radius above 0.01 mm.")
+        r_hat = [rx / rlen, ry / rlen, rz / rlen]
+        chord = [dx, dy, dz]
+        proj = _dot3(chord, r_hat)
+        tang = [chord[i] - proj * r_hat[i] for i in range(3)]
+    else:
+        tang = [dx, dy, dz]
+    tlen = math.sqrt(sum(v * v for v in tang))
+    if tlen <= 1e-9:
+        raise SurfaceGap(
+            "Degenerate path start tangent.", "Use a non-zero-length path start segment."
+        )
+    tangent_w = [v / tlen for v in tang]
+
+    prof_origin_mm, prof_x, prof_y = _ortho_plane_frame(prof_sk)
+    if abs(_dot3(prof_x, tangent_w)) > 1e-3 or abs(_dot3(prof_y, tangent_w)) > 1e-3:
+        raise SurfaceGap(
+            "Profile plane is not normal to the path start tangent.",
+            (
+                "Place the profile sketch on a plane perpendicular to the path at the path start "
+                "(or reorder/build the path so its start reaches that plane), or provide a "
+                "reviewed native sweep plan with explicit profile_frame."
+            ),
+        )
+
+    prof_real = _real_profile(prof_sk.get("profile"))
+    prof_ordered = _order_open_chain_2d(prof_real, role="profile")
+    prof_entities = _map_chain_entities(prof_ordered, node["id"], "p")
+    rel = [prof_origin_mm[i] - p1_w[i] for i in range(3)]
+    du, dv = _dot3(rel, prof_x), _dot3(rel, prof_y)
+    for ent in prof_entities:
+        if ent["type"] == "line":
+            ent["start"] = [ent["start"][0] + du, ent["start"][1] + dv]
+            ent["end"] = [ent["end"][0] + du, ent["end"][1] + dv]
+        elif ent["type"] == "arc":
+            ent["three_points"] = [[p[0] + du, p[1] + dv] for p in ent["three_points"]]
+
+    op = dict(
+        op="sweep",
+        label=node["id"],
+        mode="surface",
+        trajectory=path_key,
+        capped=False,
+        profile=prof_entities,
+        profile_frame={"u_axis": list(prof_x), "v_axis": list(prof_y)},
+        trajectory_start="start",
+    )
+    return op
+
+
+def _sweep(node: Node, sketches: dict[str, Node]) -> tuple[Node, str]:
+    _fields(node, "type", "id", "sketch", "path")
+    prof_sk = sketches.get(node["sketch"]) if isinstance(node["sketch"], str) else None
+    real = _real_profile(prof_sk.get("profile")) if isinstance(prof_sk, dict) else []
+    is_circle_profile = len(real) == 1 and real[0].get("kind") == "circle"
+    if is_circle_profile:
+        return _sweep_circle(node, sketches), "INLINE_SWEEP_SECTION"
+    op = _sweep_open_section(node, sketches)
+    return op, "INLINE_OPEN_CHAIN_SWEEP_SECTION"
 
 
 def _resolve_planar_trim_bounds(
@@ -704,7 +994,12 @@ def _resolve_planar_trim_bounds(
             break
         raise SurfaceGap(
             f"Unsupported trim target node type {ntype!r} for {cur_id!r}.",
-            "Target a surface_planar, surface_fill, or cascaded trim_surface on XY.",
+            "C1 datum trim targets only an XY surface_planar, surface_fill, or cascaded "
+            "trim_surface listed in surface_bodies. For freeform sheets such as surface_sweep "
+            "or surface_extrude, use a native creo_execute_plan stage with "
+            "surface_trim(target={'kind':'quilt_feature','label':<target_id>}, "
+            "tool={'kind':'sketch','label':...} or {'kind':'datum_plane','label':...}, "
+            "keep_near_point=[x_mm,y_mm,z_mm]) and keep pick_points[0] off the tool.",
         )
 
     # Replay prior trims in chronological order to narrow bounds cleanly.
@@ -914,21 +1209,27 @@ def lower_surface(
     if kind == "surface_revolve":
         return [_revolve(node, sketches)]
     if kind == "surface_sweep":
-        op = _sweep(node, sketches)
-        warnings.append(
-            dict(
-                node_id=label,
-                code="INLINE_SWEEP_SECTION",
-                message="The circular section is embedded in the sweep. Editing the separate sketch will not update it.",
+        op, warn_code = _sweep(node, sketches)
+        if warn_code == "INLINE_SWEEP_SECTION":
+            message = (
+                "The circular section is embedded in the sweep. "
+                "Editing the separate sketch will not update it."
             )
-        )
+        else:
+            message = (
+                "FEAT-260: open line/arc section embedded inline and placed relative to the "
+                "trajectory chain start via profile_frame (profile sketch axes). Editing the "
+                "separate profile sketch will not update the sweep; verify "
+                "sweep_geometry.trajectory_start_verified and profile_frame_alignment."
+            )
+        warnings.append(dict(node_id=label, code=warn_code, message=message))
         return [op]
     if kind == "surface_fill":
         key = _boundary(node)
         _rectangle(sketches, key)
         return [dict(op="surface_fill", label=label, sketch=key)]
     if kind == "surface_offset":
-        source, lo, hi = _source(prior, sketches)
+        source, lo, hi = _source(prior, sketches, purpose="offset")
         _fields(node, "type", "id", "surface", "distance", "reversed")
         distance = _number(node["distance"])
         if node["surface"] != source or distance <= 1e-5:

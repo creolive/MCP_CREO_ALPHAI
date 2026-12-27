@@ -452,6 +452,24 @@ void generic_surface_trim(const J &op) {
     // Where the retained id came from, and what the direct visit said. F03's
     // -4 stays visible instead of being hidden behind a fallback.
     details["kept_quilt_visit_code"] = (int)kept_visit_code;
+    // BUG-376: a failed visit on an in-place re-trim is the expected path, not an
+    // operation failure. Keep kept_quilt_source and kept_quilt_visit_code untouched
+    // for legacy consumers and add self-explanatory companion fields.
+    const bool visit_missing_expected =
+        (kept_source != nullptr &&
+         std::string(kept_source) == "retrimmed_target_quilt_visit_failed");
+    details["kept_quilt_visit_code_name"] =
+        kept_visit_code == PRO_TK_NO_ERROR
+            ? J("PRO_TK_NO_ERROR")
+            : (kept_visit_code == PRO_TK_E_NOT_FOUND ? J("PRO_TK_E_NOT_FOUND") : J(nullptr));
+    details["kept_quilt_source_note"] =
+        visit_missing_expected
+            ? J("Expected fallback, not an operation failure: surface_trim re-trims its target "
+                "quilt in place and owns no new PRO_QUILT geomitem, so visiting PRO_QUILT on "
+                "the trim feature returns -4 (PRO_TK_E_NOT_FOUND). The retained quilt was "
+                "resolved by requery and verified below; use result_quilt_id / kept_quilt_id "
+                "for downstream thicken or mirror({'kind':'quilt','id':kept_quilt_id}).")
+            : J(nullptr);
     // H16: separate "the measurement could read this region" from "the id is a
     // handle a later operation can reference". `result_quilt_id` is only set
     // after ProQuiltInit accepted it, so a successful receipt carries a usable
@@ -469,7 +487,8 @@ void generic_surface_trim(const J &op) {
                       : J(nullptr)},
         {"reusable_as",
          kept_handle_available
-             ? J("quilt reference for surface_trim.target, thicken or surface_group_measure")
+             ? J("quilt reference for surface_trim.target, thicken, surface_group_measure or "
+                 "mirror(kind='quilt')")
              : J(nullptr)},
     };
     // §4.5 kept_side_basis. Every value below is measured: the centroids, bounds

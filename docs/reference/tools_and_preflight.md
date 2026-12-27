@@ -153,7 +153,7 @@ executable 仅表示静态能力/schema 准入；native/saved_reload 恒为 not_
 
 ## 几何导入（`import_geometry`，BUG-124 / FEAT-094）
 
-`import_geometry` 支持导入单个 STEP（`.stp`/`.step`）或 IGES（`.igs`/`.iges`）文件；`v0.110.0+` 基于 PTC 官方 `ProImportfeatCreate` 新增 `add`/`cut`/`new_body` 模式，支持向已有零件原地追加几何（亦为 `loft_append.append_loft_callback_free` 免回调向已有零件追加 2–8 截面平滑 / 2–6 截面直纹放样的底层能力）。
+`import_geometry` 支持导入单个 STEP（`.stp`/`.step`）或 IGES（`.igs`/`.iges`）文件；`v0.110.0+` 基于 PTC 官方 `ProImportfeatCreate` 新增 `add`/`cut`/`new_body` 模式，支持向已有零件原地追加几何（亦为 `loft_append.append_loft_callback_free（内部 Python 辅助函数，非公开 MCP 工具或 plan op）` 免回调向已有零件追加 2–8 截面平滑 / 2–6 截面直纹放样的底层能力）。
 
 | 字段 | 规则 |
 | --- | --- |
