@@ -6,6 +6,7 @@
 
 ### v0.128.0 发布后核对
 
+- 打包前门禁：候选提交 `6cb643c6d76ba58b825ae3148967f921862f4050` 上 `tools/dev_check.py` 通过（风格 lint=0、未格式化=0、回归=0，离线验收通过），绑定 `tools/test_unit.py` 全量单测报告 `run_id=be664cd2d1b4414cac7bd6ef8ea52707`（`tests_run=6345`，零失败零错误，`skipped=14`，耗时 `446.125s`），报告与当前完成态 run_state 及源码指纹 `3073175bddefe77415d89628979317bacca0185d561e0fe197238b0864bcc30b` 一致；发布记录同步声明全量单测通过。
 发布后执行，当前未验证（候选元数据预填：待合入主干提交完成绑定全量单测、打包并上传四附件后，追加 Release ID、时间与远端 API 校验结果到本段）。
 
 - Release URL：https://github.com/wudahua/MCP_CREO_MechDog/releases/tag/v0.128.0
