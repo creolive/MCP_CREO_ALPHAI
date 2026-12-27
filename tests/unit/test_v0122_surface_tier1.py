@@ -396,6 +396,26 @@ class CrossCADProfile120Tests(unittest.TestCase):
         self.assertFalse(rep_idx.ok)
         self.assertIn("TOPOLOGY_INDEX_IN_EXCHANGE", [e["code"] for e in rep_idx.errors])
 
+    def test_box_default_datum_is_front_and_explicit_top_preserved(self):
+        for ref, expected_u, expected_v in (
+            (None, [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
+            ({"datum": "top"}, [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]),
+        ):
+            with self.subTest(ref=ref):
+                box = {"id": "b1", "type": "box", "width": 0.08, "depth": 0.06, "height": 0.02}
+                if ref is not None:
+                    box["ref"] = ref
+                graph = {
+                    "schema_version": "crosscad-ir/1.2",
+                    "extrude_direction_basis": "sketch_frame",
+                    "units": "meters",
+                    "nodes": [box],
+                }
+                compiled = compile_sw_graph(graph)
+                sk = next(o for o in compiled.operations if o["op"] == "sketch")
+                self.assertEqual(sk["plane"]["u_axis"], expected_u)
+                self.assertEqual(sk["plane"]["v_axis"], expected_v)
+
     def test_surface_cut_and_var_fillet_lowering(self):
         graph = self._cut_and_fillet_graph()
         rep = validate_profile(graph)

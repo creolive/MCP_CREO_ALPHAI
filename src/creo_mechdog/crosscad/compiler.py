@@ -2280,7 +2280,7 @@ def _compile_node(
                 hint="Expand to sketch (with explicit frame) + extrude.",
             )
             return ops, op_nodes, produced
-        datum = ref.get("datum", "top")
+        datum = ref.get("datum", "front")
         offset_m = float(ref.get("offset", 0.0))
         hw = float(node["width"]) * 500.0
         hd = float(node["depth"]) * 500.0
